@@ -726,8 +726,10 @@ public:
 
 	/**
 	 * @brief Signal the new clock to subtitle module
+	 * @param[in] verboseDebug - enable more debug
 	 * @return - true indicating successful operation in sending the clock update
 	 */
+<<<<<<< HEAD   (7a78a5 Revert "RDKAAMP-3685: Send gstreamer new_segment with applie)
 	virtual bool SignalSubtitleClock() { return false; };
 
 	/**
@@ -736,6 +738,9 @@ public:
 	 * @param[in] enable - Flag to set whether enabled
 	 */
 	virtual void SetPauseOnStartPlayback(bool enable) {};
+=======
+	virtual bool SignalSubtitleClock(bool verboseDebug) { return false; };
+>>>>>>> CHANGE (725aef XIONE-16463, XIONE-16464 : Sync subtitles at 1s interval)
 };
 
 
