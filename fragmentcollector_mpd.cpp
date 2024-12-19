@@ -1457,7 +1457,7 @@ bool StreamAbstractionAAMP_MPD::PushNextFragment( class MediaStreamContext *pMed
 							}
 						}
 
-						if(retval)
+						if (retval)
 						{
 							if(pMediaStreamContext->freshManifest)
 							{
@@ -1497,7 +1497,7 @@ bool StreamAbstractionAAMP_MPD::PushNextFragment( class MediaStreamContext *pMed
 							return retval; /* Incase of fragment download fail, no need to increase the fragment number to download next fragment,
 									 * instead check the same fragment in lower profile. */
 						}
-						else if(mIsFogTSB && (ISCONFIGSET(eAAMPConfig_InterruptHandling) || (!mCheckForRampdown && pMediaStreamContext->mediaType == eMEDIATYPE_VIDEO)))
+						else if(mIsFogTSB && (ISCONFIGSET(eAAMPConfig_InterruptHandling) || (!mCheckForRampdown && pMediaStreamContext->mDownloadedFragment.GetPtr() == NULL)))
 						{
 							// Mark fragment fetched and save last segment time to avoid reattempt.
 							if(pMediaStreamContext->freshManifest)

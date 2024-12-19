@@ -1449,7 +1449,7 @@ void MediaTrack::ProcessAndInjectFragment(CachedFragment *cachedFragment, bool f
 		if (!fragmentDiscarded)
 		{
 			totalInjectedDuration += cachedFragment->duration;
-			// Not tested for HLS_MP4 and HLS, hence limiting to DASH for now.
+			// Not tested for HLS_MP4 and HLS, hence limiting to DASH for now.
 			if ((lastInjectedDuration > 0) && (aamp->mMediaFormat == eMEDIAFORMAT_DASH))
 			{
 				// Find the delta between the last injected fragment end position and the current position
@@ -1460,12 +1460,11 @@ void MediaTrack::ProcessAndInjectFragment(CachedFragment *cachedFragment, bool f
 					totalInjectedDuration += positionDelta;
 					if (type != eTRACK_SUBTITLE)
 					{
-						AAMPLOG_WARN("[%s] Found a positionDelta (%lf) between lastInjectedDuration (%lf) and absPosition (%lf)",
+						AAMPLOG_WARN("[%s] Found a positionDelta (%lf) between lastInjectedDuration (%lf) and fragment absPosition (%lf)",
 								name, positionDelta, lastInjectedDuration, cachedFragment->absPosition);
 					}
 				}
 			}
-
 			lastInjectedPosition = cachedFragment->absPosition;
 			lastInjectedDuration = cachedFragment->absPosition + cachedFragment->duration;
 			mSegInjectFailCount = 0;
