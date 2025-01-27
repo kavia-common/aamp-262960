@@ -234,7 +234,7 @@ void AAMPGstPlayer::FlushTrack(AampMediaType mediaType,double pos)
 {
 }
 
-bool AAMPGstPlayer::SignalSubtitleClock(bool verboseDebug)
+bool AAMPGstPlayer::SignalSubtitleClock()
 {
 	return false;
 }
