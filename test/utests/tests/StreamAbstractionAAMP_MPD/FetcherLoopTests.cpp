@@ -34,6 +34,7 @@
 #include "MockAampMPDDownloader.h"
 #include "MockAampStreamSinkManager.h"
 #include "MockAdManager.h"
+#include "AampTrackWorker.h"
 
 using ::testing::_;
 using ::testing::AnyNumber;
@@ -150,6 +151,11 @@ protected:
 		{
 			mNumberOfTracks = numTracks;
 		}
+
+		void InvokeInitializeWorkers()
+		{
+			InitializeWorkers();
+		}
 	};
 
 	PrivateInstanceAAMP *mPrivateInstanceAAMP;
@@ -234,8 +240,8 @@ protected:
 			{eAAMPConfig_PersistHighNetworkBandwidth, false},
 			{eAAMPConfig_PersistLowNetworkBandwidth, false},
 			{eAAMPConfig_MidFragmentSeek, false},
-			{eAAMPConfig_PropogateURIParam, true},
-			{eAAMPConfig_DashParallelFragDownload, false},
+			{eAAMPConfig_PropagateURIParam, true},
+			{eAAMPConfig_DashParallelFragDownload, true},
 			{eAAMPConfig_DisableATMOS, false},
 			{eAAMPConfig_DisableEC3, false},
 			{eAAMPConfig_DisableAC3, false},
@@ -267,6 +273,9 @@ protected:
 			{eAAMPConfig_ABRBufferCounter, DEFAULT_ABR_BUFFER_COUNTER},
 			{eAAMPConfig_StallTimeoutMS, DEFAULT_STALL_DETECTION_TIMEOUT},
 			{eAAMPConfig_AdFulfillmentTimeout, DEFAULT_AD_FULFILLMENT_TIMEOUT},
+			{eAAMPConfig_BufferHealthMonitorDelay, DEFAULT_BUFFER_HEALTH_MONITOR_DELAY},
+			{eAAMPConfig_BufferHealthMonitorInterval, DEFAULT_BUFFER_HEALTH_MONITOR_INTERVAL},
+			{eAAMPConfig_DiscontinuityTimeout, DEFAULT_DISCONTINUITY_TIMEOUT},
 			{eAAMPConfig_AdFulfillmentTimeoutMax, MAX_AD_FULFILLMENT_TIMEOUT}};
 
 	IntConfigSettings mIntConfigSettings;
@@ -388,7 +397,7 @@ public:
 	/**
 	 * @brief Get manifest helper method for MPDDownloader
 	 *
-	 * @param[in] remoteUrl Manfiest url
+	 * @param[in] remoteUrl Manifest url
 	 * @param[out] buffer Buffer containing manifest data
 	 * @retval true on success
 	 */
@@ -570,7 +579,7 @@ TEST_F(FetcherLoopTests, SelectSourceOrAdPeriodTests2)
 /**
  * @brief IndexSelectedPeriod tests.
  *
- * The tests verify the live behaviour of IndexSelectedPeriod method of StreamAbstractionAAMP_MPD
+ * The tests verify the live behavior of IndexSelectedPeriod method of StreamAbstractionAAMP_MPD
  * when nothing selected.
  */
 TEST_F(FetcherLoopTests, IndexSelectedPeriodTests1)
@@ -588,7 +597,7 @@ TEST_F(FetcherLoopTests, IndexSelectedPeriodTests1)
 	status = InitializeMPD(mLiveManifest);
 	EXPECT_EQ(status, eAAMPSTATUS_OK);
 
-	// Testing Indexing behaviour of the period
+	// Testing Indexing behavior of the period
 	MediaStreamContext *pMediaStreamContext = static_cast<MediaStreamContext *>(mStreamAbstractionAAMP_MPD->GetMediaTrack(eTRACK_VIDEO));
 	bool periodChanged = true;
 	bool adStateChanged = false;
@@ -780,6 +789,7 @@ TEST_F(FetcherLoopTests, BasicFetcherLoop)
 		.WillRepeatedly(Return(true));
 
 	/* Invoke the fetcher loop. */
+	mStreamAbstractionAAMP_MPD->InvokeInitializeWorkers();
 	mStreamAbstractionAAMP_MPD->InvokeFetcherLoop();
 	EXPECT_EQ(mStreamAbstractionAAMP_MPD->GetCurrentPeriodIdx(), 1);
 	EXPECT_EQ(mStreamAbstractionAAMP_MPD->GetIteratorPeriodIdx(), 2);
@@ -822,6 +832,7 @@ TEST_F(FetcherLoopTests, BasicFetcherLoopLive)
 		.WillRepeatedly(Return(true));
 
 	/* Invoke the fetcher loop. */
+	mStreamAbstractionAAMP_MPD->InvokeInitializeWorkers();
 	mStreamAbstractionAAMP_MPD->InvokeFetcherLoop();
 	EXPECT_EQ(mStreamAbstractionAAMP_MPD->GetCurrentPeriodIdx(), 1);
 	EXPECT_EQ(mStreamAbstractionAAMP_MPD->GetIteratorPeriodIdx(), 1);
@@ -930,13 +941,11 @@ TEST_F(FetcherLoopTests, SelectSourceOrAdPeriodTests3)
 	EXPECT_EQ(mStreamAbstractionAAMP_MPD->GetCurrentPeriod()->GetId(), endPeriodId);
 	EXPECT_EQ(mStreamAbstractionAAMP_MPD->GetIteratorPeriodIdx(), 1);
 }
-TEST_F(FetcherLoopTests, SkipFetchTests)
+
+TEST_F(FetcherLoopTests, SkipFetchAudioTests)
 {
 	std::string fragmentUrl;
 	AAMPStatusType status;
-	double n_fragmentTime, n_fragmentDescriptor_Time;
-	unsigned long n_fragmentNumber;
-	int n_fragmentRepeatCount;
 	static const char *manifest =
 R"(<?xml version="1.0" encoding="UTF-8"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:scte35="urn:scte:scte35:2014:xml+bin" xmlns:scte214="scte214" xmlns:cenc="urn:mpeg:cenc:2013" xmlns:mspr="mspr" type="dynamic" id="0000000000000018163" profiles="urn:mpeg:dash:profile:isoff-live:2011" minBufferTime="PT2.000S" maxSegmentDuration="PT0H0M1.92S" minimumUpdatePeriod="PT0H0M1.920S" availabilityStartTime="1977-05-25T18:00:00.000Z" timeShiftBufferDepth="PT0H0M30.000S" publishTime="2024-11-08T12:53:09.725Z">
@@ -981,22 +990,108 @@ R"(<?xml version="1.0" encoding="UTF-8"?>
 	MediaTrack *track = mStreamAbstractionAAMP_MPD->GetMediaTrack(eTRACK_AUDIO);
 	EXPECT_NE(track, nullptr);
 	MediaStreamContext *pMediaStreamContext = static_cast<MediaStreamContext *>(track);
-
-	n_fragmentTime = pMediaStreamContext->fragmentTime;
-	n_fragmentDescriptor_Time = pMediaStreamContext->fragmentDescriptor.Time;
-	n_fragmentNumber = pMediaStreamContext->fragmentDescriptor.Number;
-	n_fragmentRepeatCount = pMediaStreamContext->fragmentRepeatCount;
-
 	mStreamAbstractionAAMP_MPD->InvokeIndexNewMPDDocument(true);
-	EXPECT_EQ(pMediaStreamContext->fragmentDescriptor.Time, 0);
-	EXPECT_EQ(pMediaStreamContext->fragmentRepeatCount, 0);
-	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(_, _, _,_, _, _, _, _, _, _, _))
+	mStreamAbstractionAAMP_MPD->PushNextFragment(pMediaStreamContext,eCURLINSTANCE_AUDIO);
+	pMediaStreamContext->freshManifest=true;
+	//when skipfetch sets to true, fetchfragment will be avoided
+	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(_, eCURLINSTANCE_AUDIO, _,_, _, _, _, _, _, _, _))
 				.Times(0);
-	// Set skipFetch to true
-	mStreamAbstractionAAMP_MPD->PushNextFragment(pMediaStreamContext,eCURLINSTANCE_AUDIO,true);
+	mStreamAbstractionAAMP_MPD->SwitchAudioTrack();
 
-	EXPECT_EQ(pMediaStreamContext->fragmentTime,n_fragmentTime);
-	EXPECT_EQ(pMediaStreamContext->fragmentDescriptor.Time,n_fragmentDescriptor_Time);
-	EXPECT_EQ(pMediaStreamContext->fragmentDescriptor.Number,n_fragmentNumber);
-	EXPECT_EQ(pMediaStreamContext->fragmentRepeatCount,n_fragmentRepeatCount);
+
 }
+
+/**
+ * @brief BasicFetcherLoop tests.
+ *
+ * The tests verify the basic fetcher loop functionality for a Live multi-period MPD.
+ */
+TEST_F(FetcherLoopTests, BasicFetcherLoopLiveWithParallelDownload)
+{
+	std::string videoFragmentUrl;
+	std::string audioFragmentUrl;
+	AAMPStatusType status;
+	mPrivateInstanceAAMP->rate = AAMP_NORMAL_PLAY_RATE;
+	bool ret = false;
+
+	static const char *multiTrackManifest = R"(<?xml version="1.0" encoding="utf-8"?>
+				<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" availabilityStartTime="2023-01-01T00:00:00Z" maxSegmentDuration="PT2S" minBufferTime="PT4.000S" minimumUpdatePeriod="P100Y" profiles="urn:dvb:dash:profile:dvb-dash:2014,urn:dvb:dash:profile:dvb-dash:isoff-ext-live:2014" publishTime="2023-01-01T00:01:00Z" timeShiftBufferDepth="PT5M" type="dynamic">
+						<Period id="p0" start="PT0S">
+							<AdaptationSet id="0" contentType="video">
+								<Representation id="0" mimeType="video/mp4" codecs="avc1.640028" bandwidth="800000" width="640" height="360" frameRate="25">
+									<SegmentTemplate timescale="2500" initialization="video_p0_init.mp4" media="video_p0_$Number$.m4s" startNumber="1">
+										<SegmentTimeline>
+											<S t="0" d="5000" r="14" />
+										</SegmentTimeline>
+									</SegmentTemplate>
+								</Representation>
+							</AdaptationSet>
+							<AdaptationSet id="1" contentType="audio" lang="eng">
+								<Representation id="0" mimeType="audio/mp4" codecs="ec-3" bandwidth="800000" width="640" height="360" frameRate="25">
+									<SegmentTemplate timescale="2500" initialization="audio_p0_init.mp4" media="audio_p0_$Number$.m4s" startNumber="1">
+										<SegmentTimeline>
+											<S t="0" d="5000" r="14" />
+										</SegmentTimeline>
+									</SegmentTemplate>
+								</Representation>
+							</AdaptationSet>
+						</Period>
+						<Period id="p1" start="PT30S">
+							<AdaptationSet id="0" contentType="video">
+								<Representation id="0" mimeType="video/mp4" codecs="avc1.640028" bandwidth="800000" width="640" height="360" frameRate="25">
+									<SegmentTemplate timescale="2500" initialization="video_p1_init.mp4" media="video_p1_$Number$.m4s" startNumber="16">
+										<SegmentTimeline>
+											<S t="0" d="5000" r="14" />
+										</SegmentTimeline>
+									</SegmentTemplate>
+								</Representation>
+							</AdaptationSet>
+							<AdaptationSet id="1" contentType="audio" lang="eng">
+								<Representation id="0" mimeType="audio/mp4" codecs="ec-3" bandwidth="800000" width="640" height="360" frameRate="25">
+									<SegmentTemplate timescale="2500" initialization="audio_p1_init.mp4" media="audio_p1_$Number$.m4s" startNumber="16">
+										<SegmentTimeline>
+											<S t="0" d="5000" r="14" />
+										</SegmentTimeline>
+									</SegmentTemplate>
+								</Representation>
+							</AdaptationSet>
+						</Period>
+				</MPD>
+				)";
+
+	/* Initialize MPD. The video initialization segment is cached. */
+	videoFragmentUrl = std::string(TEST_BASE_URL) + std::string("video_p0_init.mp4");
+	audioFragmentUrl = std::string(TEST_BASE_URL) + std::string("audio_p0_init.mp4");
+	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(videoFragmentUrl, _, _, _, _, true, _, _, _, _, _)).Times(1).WillOnce(Return(true));
+	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(audioFragmentUrl, _, _, _, _, true, _, _, _, _, _)).Times(1).WillOnce(Return(true));
+
+	status = InitializeMPD(multiTrackManifest, eTUNETYPE_SEEK, 24.0);
+
+	/* Invoke Worker threads */
+	mStreamAbstractionAAMP_MPD->InvokeInitializeWorkers();
+
+	EXPECT_EQ(status, eAAMPSTATUS_OK);
+
+	/* Push the first video segment to present.
+	 * The segment starts at time 40.0s and has a duration of 2.0s.
+	 */
+	// Add the new EXPECT_CALL for DownloadsAreEnabled
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, DownloadsAreEnabled())
+		.Times(AnyNumber())
+		.WillRepeatedly([]()
+						{
+							static int counter = 0;
+							return (++counter < 20); });
+	videoFragmentUrl = std::string(TEST_BASE_URL) + std::string("video_p1_init.mp4");
+	audioFragmentUrl = std::string(TEST_BASE_URL) + std::string("audio_p1_init.mp4");
+	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(videoFragmentUrl, _, _, _, _, true, _, _, _, _, _)).Times(1).WillOnce(Return(true));
+	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(audioFragmentUrl, _, _, _, _, true, _, _, _, _, _)).Times(1).WillOnce(Return(true));
+	// Expect the segments to be downloaded from track
+	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(_, _, _, _, _, false, _, _, _, _, _)).WillRepeatedly(Return(true));
+
+	/* Invoke the fetcher loop. */
+	mStreamAbstractionAAMP_MPD->InvokeFetcherLoop();
+	EXPECT_EQ(mStreamAbstractionAAMP_MPD->GetCurrentPeriodIdx(), 1);
+	EXPECT_EQ(mStreamAbstractionAAMP_MPD->GetIteratorPeriodIdx(), 1);
+}
+

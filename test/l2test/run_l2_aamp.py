@@ -73,20 +73,14 @@ def junit_to_json(xml_file, json_file):
 def install_python_packages():
     print("install_python_packages")
     # Installing additional python test packages
+
     if os.path.isfile("requirements.txt"):
-        print("Have requirements.txt assuming packages already installed")
-    else:
-        ret = subprocess.run('pipreqs --mode gt --force --ignore l2venv .', shell=True)
+        print("Installing packages from requirements.txt")
+        sys.stdout.flush()
+        ret = subprocess.run('python3 -m pip install -r requirements.txt', shell=True)
         if ret.returncode:
-            print("ERROR pipreqs failed")
+            print("ERROR python3 -m pip install failed")
             exit(1)
-        if os.path.isfile("requirements.txt"):
-            print("Installing additional python packages/modules...")
-            sys.stdout.flush()
-            ret = subprocess.run('python3 -m pip install -r requirements.txt', shell=True)
-            if ret.returncode:
-                print("ERROR python3 -m pip install failed")
-                exit(1)
 
 
 def build_aamp(other_args):

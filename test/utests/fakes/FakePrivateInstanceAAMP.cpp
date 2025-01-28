@@ -137,14 +137,14 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) :
 	mIsPeriodChangeMarked(false),
 	mProgressReportAvailabilityOffset(-1),
 	mpStreamAbstractionAAMP(),
-	zoom_mode(VIDEO_ZOOM_NONE)
+	zoom_mode(VIDEO_ZOOM_NONE),
+	mLocalAAMPTsb(false)
 {
 	pthread_cond_init(&waitforplaystart, NULL);
 	pthread_mutex_init(&mMutexPlaystart, NULL);
 #ifdef AAMP_HLS_DRM
 	pthread_mutex_init(&drmParserMutex, NULL);
 #endif
-
 }
 
 PrivateInstanceAAMP::~PrivateInstanceAAMP()
@@ -242,7 +242,7 @@ void PrivateInstanceAAMP::Tune(const char *mainManifestUrl,
 								const char *pTraceID,
 								bool audioDecoderStreamSync,
 								const char *refreshManifestUrl,
-								int mpdStichingMode,
+								int mpdStitchingMode,
 								std::string sid,
 								const char *preprocessedManifest
 								)
@@ -653,16 +653,16 @@ void PrivateInstanceAAMP::CurlInit(AampCurlInstance startIdx, unsigned int insta
 bool PrivateInstanceAAMP::GetFile(std::string remoteUrl, AampMediaType mediaType, AampGrowableBuffer *buffer, std::string& effectiveUrl,
                 int * http_error, double *downloadTime, const char *range, unsigned int curlInstance,
                 bool resetBuffer, BitsPerSecond *bitrate, int * fogError,
-                double fragmentDurationSeconds)
+                double fragmentDurationSeconds, ProfilerBucketType bucketType )
 {
-	bool rv = false;
+	bool rv = true;
 
 	if (g_mockPrivateInstanceAAMP != nullptr)
 	{
 		rv = g_mockPrivateInstanceAAMP->GetFile(remoteUrl, mediaType, buffer, effectiveUrl,
 				 								http_error, downloadTime, range, curlInstance,
 												resetBuffer, bitrate, fogError,
-												fragmentDurationSeconds);
+												fragmentDurationSeconds, bucketType);
 	}
 
 	return rv;
@@ -994,7 +994,7 @@ uint32_t  PrivateInstanceAAMP::GetVidTimeScale(void)
 	}
 }
 
-void PrivateInstanceAAMP::InterruptableMsSleep(int timeInMs)
+void PrivateInstanceAAMP::interruptibleMsSleep(int timeInMs)
 {
 }
 
@@ -1071,7 +1071,7 @@ void PrivateInstanceAAMP::UnblockWaitForDiscontinuityProcessToComplete(void)
 {
 }
 
-void PrivateInstanceAAMP::CompleteDiscontinutyDataDeliverForPTSRestamp(AampMediaType type)
+void PrivateInstanceAAMP::CompleteDiscontinuityDataDeliverForPTSRestamp(AampMediaType type)
 {
 }
 
@@ -1169,11 +1169,6 @@ void PrivateInstanceAAMP::ReportContentGap(long long timeMS, std::string id, dou
 
 void PrivateInstanceAAMP::SendHTTPHeaderResponse()
 {
-}
-
-bool PrivateInstanceAAMP::LoadFragment(ProfilerBucketType bucketType, std::string fragmentUrl, std::string& effectiveUrl, AampGrowableBuffer *buffer, unsigned int curlInstance, const char *range, AampMediaType mediaType, int * http_code, double * downloadTime, BitsPerSecond *bitrate, int * fogError, double fragmentDurationSec)
-{
-	return true;
 }
 
 void PrivateInstanceAAMP::LoadIDX(ProfilerBucketType bucketType, std::string fragmentUrl, std::string& effectiveUrl, AampGrowableBuffer *fragment, unsigned int curlInstance, const char *range, int * http_code, double *downloadTime, AampMediaType mediaType,int * fogError)

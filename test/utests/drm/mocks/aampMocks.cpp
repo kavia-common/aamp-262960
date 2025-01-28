@@ -249,7 +249,7 @@ AampCacheHandler *PrivateInstanceAAMP::getAampCacheHandler()
 void PrivateInstanceAAMP::Tune(const char *mainManifestUrl, bool autoPlay, const char *contentType,
 							   bool bFirstAttempt, bool bFinalAttempt, const char *pTraceID,
 							   bool audioDecoderStreamSync, const char *refreshManifestUrl,
-							   int mpdStichingMode, std::string sid,const char *preprocessedManifest)
+							   int mpdStitchingMode, std::string sid,const char *preprocessedManifest)
 
 {
 	// Set the Fog TSB flag based on the URL.
@@ -927,7 +927,7 @@ uint32_t PrivateInstanceAAMP::GetVidTimeScale(void)
 	return 0u;
 }
 
-void PrivateInstanceAAMP::InterruptableMsSleep(int timeInMs)
+void PrivateInstanceAAMP::interruptibleMsSleep(int timeInMs)
 {
 }
 
@@ -1000,7 +1000,7 @@ void PrivateInstanceAAMP::UnblockWaitForDiscontinuityProcessToComplete(void)
 {
 }
 
-void PrivateInstanceAAMP::CompleteDiscontinutyDataDeliverForPTSRestamp(AampMediaType type)
+void PrivateInstanceAAMP::CompleteDiscontinuityDataDeliverForPTSRestamp(AampMediaType type)
 {
 }
 
@@ -1086,16 +1086,6 @@ void PrivateInstanceAAMP::ReportContentGap(long long timeMS, std::string id, dou
 
 void PrivateInstanceAAMP::SendHTTPHeaderResponse()
 {
-}
-
-bool PrivateInstanceAAMP::LoadFragment(ProfilerBucketType bucketType, std::string fragmentUrl,
-									   std::string &effectiveUrl, AampGrowableBuffer *buffer,
-									   unsigned int curlInstance, const char *range,
-									   AampMediaType fileType, int *http_code, double *downloadTime,
-									   BitsPerSecond *bitrate, int *fogError,
-									   double fragmentDurationSec)
-{
-	return true;
 }
 
 void PrivateInstanceAAMP::LoadIDX(ProfilerBucketType bucketType, std::string fragmentUrl,
