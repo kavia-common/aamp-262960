@@ -46,3 +46,9 @@ DrmData::DrmData(const char *dataPtr, size_t dataLength) : data("")
 DrmData::~DrmData()
 {
 }
+
+std::string DrmUtils::extractWVContentMetadataFromPssh(const char* psshData, int dataLength)
+{
+	std::string ret = "";
+	return ret;
+}
