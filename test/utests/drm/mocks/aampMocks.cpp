@@ -82,7 +82,7 @@ void PrivateInstanceAAMP::SendEvent(AAMPEventPtr eventData, AAMPEventMode eventM
 {
 }
 
-void PrivateInstanceAAMP::SetState(PrivAAMPState state)
+void PrivateInstanceAAMP::SetState(AAMPPlayerState state)
 {
 }
 
@@ -1220,7 +1220,7 @@ long long PrivateInstanceAAMP::GetVideoPTS()
 	return 0;
 }
 
-bool PrivateInstanceAAMP::SignalSubtitleClock(bool verboseDebug)
+bool PrivateInstanceAAMP::SignalSubtitleClock( void )
 {
 	return false;
 }

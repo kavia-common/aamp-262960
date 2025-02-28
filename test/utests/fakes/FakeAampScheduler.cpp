@@ -62,7 +62,7 @@ int AampScheduler::ScheduleTask(AsyncTaskObj obj)
     }
 }
 
-void AampScheduler::SetState(PrivAAMPState sstate)
+void AampScheduler::SetState(AAMPPlayerState sstate)
 {
     if (g_mockAampScheduler != nullptr)
     {

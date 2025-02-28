@@ -2,7 +2,7 @@
  * If not stated otherwise in this file or this component's license file the
  * following copyright and licenses apply:
  *
- * Copyright 2023 RDK Management
+ * Copyright 2025 RDK Management
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,10 +16,29 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include "gstaampverimatrixdecryptor.h"
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
 
-#include "AampGstUtils.h"
-
-GstCaps *GetGstCaps(StreamOutputFormat format, PlatformType platform)
+class PluginsTests : public ::testing::Test
 {
-	return nullptr;
+protected:
+	//GstAampverimatrixdecryptor *aampverimatrixdecryptor;
+	
+	void SetUp() override
+	{
+		//aampverimatrixdecryptor = new GstAampverimatrixdecryptor();
+	}
+
+	void TearDown() override
+	{
+		//delete aampverimatrixdecryptor;
+	}
+public:
+};
+
+TEST_F(PluginsTests, TestVeriMatrixDecryptor_Init)
+{
+	//GstAampverimatrixdecryptor *aampverimatrixdecryptor = NULL;
+	//gst_aampverimatrixdecryptor_init(aampverimatrixdecryptor);
 }

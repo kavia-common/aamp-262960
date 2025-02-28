@@ -17,8 +17,8 @@
 * limitations under the License.
 */
 
-#ifndef AAMP_MOCK_STREAM_ABSTRACTION_AAMP_H
-#define AAMP_MOCK_STREAM_ABSTRACTION_AAMP_H
+#ifndef AAMP_MOCK_STREAM_ABSTRACTION_AAMP_MPD_H
+#define AAMP_MOCK_STREAM_ABSTRACTION_AAMP_MPD_H
 
 #include <gmock/gmock.h>
 #include "fragmentcollector_mpd.h"
@@ -27,13 +27,14 @@ class MockStreamAbstractionAAMP_MPD : public StreamAbstractionAAMP_MPD
 {
 public:
 
-    MockStreamAbstractionAAMP_MPD(PrivateInstanceAAMP *aamp, double seek_pos, float rate) : StreamAbstractionAAMP_MPD(aamp, seek_pos, rate) { }
+	MockStreamAbstractionAAMP_MPD(PrivateInstanceAAMP *aamp, double seek_pos, float rate) : StreamAbstractionAAMP_MPD(aamp, seek_pos, rate) { }
 
-    MOCK_METHOD(AAMPStatusType, Init, (TuneType tuneType), (override));
-    MOCK_METHOD(BitsPerSecond, GetMaxBitrate, (), (override));
-
-};
+	MOCK_METHOD(AAMPStatusType, Init, (TuneType tuneType), (override));
+	MOCK_METHOD(BitsPerSecond, GetMaxBitrate, (), (override));
+	MOCK_METHOD(void, SeekPosUpdate, (double secondsRelativeToTuneTime), (override) );
+	MOCK_METHOD(double, GetMidSeekPosOffset, (), (override));
+  };
 
 extern MockStreamAbstractionAAMP_MPD *g_mockStreamAbstractionAAMP_MPD;
 
-#endif /* AAMP_MOCK_STREAM_ABSTRACTION_AAMP_H */
+#endif /* AAMP_MOCK_STREAM_ABSTRACTION_AAMP_MPD_H */

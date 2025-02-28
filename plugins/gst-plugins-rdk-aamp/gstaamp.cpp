@@ -2,16 +2,16 @@
 * Copyright 2018 RDK Management
 *
 * This library is free software; you can redistribute it and/or
-* modify it under the terms of the GNU Library General Public
-* License as published by the Free Software Foundation, version 2
+* modify it under the terms of the GNU Lesser General Public
+* License as published by the Free Software Foundation, version 2.1
 * of the license.
 *
 * This library is distributed in the hope that it will be useful,
 * but WITHOUT ANY WARRANTY; without even the implied warranty of
 * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-* Library General Public License for more details.
+* Lesser General Public License for more details.
 *
-* You should have received a copy of the GNU Library General Public
+* You should have received a copy of the GNU Lesser General Public
 * License along with this library; if not, write to the
 * Free Software Foundation, Inc., 51 Franklin St, Fifth Floor,
 * Boston, MA 02110-1301, USA.
@@ -33,7 +33,7 @@
 #include "gstaamp.h"
 #include "main_aamp.h"
 #include "priv_aamp.h"
-#include "AampGstUtils.h"
+#include "middleware/GstUtils.h"
 
 GST_DEBUG_CATEGORY_STATIC (gst_aamp_debug_category);
 #define GST_CAT_DEFAULT gst_aamp_debug_category
@@ -885,7 +885,7 @@ static void gst_aamp_configure(GstAamp * aamp, StreamOutputFormat format, Stream
 		}
 	}
 
-	caps = GetGstCaps(format, (PlatformType)aamp->player_aamp->aamp->GetPlatformType());
+	caps = GetCaps((GstStreamOutputFormat)format, (GstPlatformType)aamp->player_aamp->aamp->GetPlatformType());
 
 	if (caps)
 	{
@@ -913,7 +913,7 @@ static void gst_aamp_configure(GstAamp * aamp, StreamOutputFormat format, Stream
 		return;
 	}
 
-	caps = GetGstCaps(audioFormat, (PlatformType)aamp->player_aamp->aamp->GetPlatformType());
+	caps = GetCaps((GstStreamOutputFormat)audioFormat, (GstPlatformType)aamp->player_aamp->aamp->GetPlatformType());
 	if (caps)
 	{
 		media_stream* audio = &aamp->stream[eMEDIATYPE_AUDIO];

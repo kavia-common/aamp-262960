@@ -140,20 +140,10 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) :
 	zoom_mode(VIDEO_ZOOM_NONE),
 	mLocalAAMPTsb(false)
 {
-	pthread_cond_init(&waitforplaystart, NULL);
-	pthread_mutex_init(&mMutexPlaystart, NULL);
-#ifdef AAMP_HLS_DRM
-	pthread_mutex_init(&drmParserMutex, NULL);
-#endif
 }
 
 PrivateInstanceAAMP::~PrivateInstanceAAMP()
 {
-	pthread_cond_destroy(&waitforplaystart);
-	pthread_mutex_destroy(&mMutexPlaystart);
-#ifdef AAMP_HLS_DRM
-	pthread_mutex_destroy(&drmParserMutex);
-#endif
 }
 
 size_t PrivateInstanceAAMP::HandleSSLWriteCallback ( char *ptr, size_t size, size_t nmemb, void* userdata )
@@ -185,15 +175,17 @@ void PrivateInstanceAAMP::ActivatePlayer()
 void PrivateInstanceAAMP::SendMediaMetadataEvent()
 {
 }
-void PrivateInstanceAAMP::GetState(PrivAAMPState& state)
+AAMPPlayerState PrivateInstanceAAMP::GetState()
 {
+	AAMPPlayerState state = eSTATE_IDLE;
 	if (g_mockPrivateInstanceAAMP != nullptr)
 	{
-		g_mockPrivateInstanceAAMP->GetState(state);
+		state = g_mockPrivateInstanceAAMP->GetState();
 	}
+	return state;
 }
 
-void PrivateInstanceAAMP::SetState(PrivAAMPState state)
+void PrivateInstanceAAMP::SetState(AAMPPlayerState state)
 {
 	if (g_mockPrivateInstanceAAMP != nullptr)
 	{
@@ -1176,6 +1168,11 @@ void PrivateInstanceAAMP::LoadIDX(ProfilerBucketType bucketType, std::string fra
         return;
 }
 
+bool PrivateInstanceAAMP::IsAudioLanguageSupported (const char *checkLanguage)
+{
+	return false;
+}
+
 void PrivateInstanceAAMP::LicenseRenewal(std::shared_ptr<AampDrmHelper> drmHelper,void* userData)
 {
 }
@@ -1323,7 +1320,7 @@ long long PrivateInstanceAAMP::GetVideoPTS()
 	return 0;
 }
 
-bool PrivateInstanceAAMP::SignalSubtitleClock(bool verboseDebug)
+bool PrivateInstanceAAMP::SignalSubtitleClock( void )
 {
 	return false;
 }
@@ -1562,4 +1559,9 @@ void PrivateInstanceAAMP::SetLLDashChunkMode(bool enable)
 const char* PrivateInstanceAAMP::getStringForPlaybackError(PlaybackErrorType errorType)
 {
 	return "";
+}
+
+unsigned char* PrivateInstanceAAMP::ReplaceKeyIDPsshData(const unsigned char *InputData, const size_t InputDataLength,  size_t & OutputDataLength) {
+	
+	return NULL;
 }

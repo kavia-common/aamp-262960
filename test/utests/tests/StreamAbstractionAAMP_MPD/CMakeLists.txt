@@ -23,6 +23,7 @@ include_directories(${AAMP_ROOT} ${AAMP_ROOT}/isobmff ${AAMP_ROOT}/drm ${AAMP_RO
 include_directories(${AAMP_ROOT}/subtec/libsubtec)
 include_directories(${AAMP_ROOT}/subtec/subtecparser)
 include_directories(${AAMP_ROOT}/tsb/api)
+include_directories(${AAMP_ROOT}/middleware)
 include_directories(${AAMP_ROOT}/closedcaptions)
 
 include_directories(${GTEST_INCLUDE_DIRS})
@@ -51,10 +52,10 @@ set(TEST_SOURCES FunctionalTests.cpp
                  AudioOnlyTests.cpp
                  FetcherLoopTests.cpp
                  StreamAbstractionAAMP_MPD.cpp
-		             AudioTrackSelectionTests.cpp
+                 AudioTrackSelectionTests.cpp
                  AudioTrackSwitchTests.cpp
                  subtitleTests.cpp
-		 StreamSelectionTest.cpp
+                 StreamSelectionTest.cpp
                  MonitorLatencyTests.cpp)
 
 set(AAMP_SOURCES ${AAMP_ROOT}/streamabstraction.cpp ${AAMP_ROOT}/fragmentcollector_mpd.cpp ${AAMP_ROOT}/AampMPDParseHelper.cpp ${AAMP_ROOT}/AampMPDUtils.cpp ${AAMP_ROOT}/AampTrackWorker.cpp ${DASH_PARSER_SOURCES})

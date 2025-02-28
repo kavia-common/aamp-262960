@@ -127,7 +127,8 @@ protected:
                 {eAAMPConfig_MaxFragmentCached, DEFAULT_CACHED_FRAGMENTS_PER_TRACK},
                 {eAAMPConfig_PrePlayBufferCount, DEFAULT_PREBUFFER_COUNT},
                 {eAAMPConfig_VODTrickPlayFPS, TRICKPLAY_VOD_PLAYBACK_FPS},
-                {eAAMPConfig_ABRBufferCounter, DEFAULT_ABR_BUFFER_COUNTER}
+                {eAAMPConfig_ABRBufferCounter, DEFAULT_ABR_BUFFER_COUNTER},
+                {eAAMPConfig_MaxFragmentChunkCached, DEFAULT_CACHED_FRAGMENT_CHUNKS_PER_TRACK}
         };
 
         IntConfigSettings mIntConfigSettings;
@@ -303,9 +304,9 @@ public:
                 /* Initialize MPD. */
                 EXPECT_CALL(*g_mockPrivateInstanceAAMP, SetState(eSTATE_PREPARING));
 
-                EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetState(_))
+                EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetState())
                         .Times(AnyNumber())
-                        .WillRepeatedly(SetArgReferee<0>(eSTATE_PREPARING));
+                        .WillRepeatedly(Return(eSTATE_PREPARING));
 
                 // For the time being return the same manifest again
                 EXPECT_CALL(*g_mockAampMPDDownloader, GetManifest (_, _, _))

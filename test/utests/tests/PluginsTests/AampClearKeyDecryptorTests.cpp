@@ -2,7 +2,7 @@
  * If not stated otherwise in this file or this component's license file the
  * following copyright and licenses apply:
  *
- * Copyright 2024 RDK Management
+ * Copyright 2025 RDK Management
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,9 +17,31 @@
  * limitations under the License.
  */
 
-#include "gstaamptaskpool.h"
+#include "gstaampclearkeydecryptor.h"
+#include <gmock/gmock.h>
+#include <gst/gst.h>
+#include <gtest/gtest.h>
 
-GType gst_aamp_taskpool_get_type(void)
+class PluginsTests : public ::testing::Test
 {
-	return 0;
+protected:
+	//GstAampclearkeydecryptor * aampclearkeydecryptor;
+	
+	void SetUp() override
+	{
+		//aampclearkeydecryptor = new GstAampclearkeydecryptor();
+	}
+
+	void TearDown() override
+	{
+		//delete aampclearkeydecryptor;
+	}
+public:
+};
+
+TEST_F(PluginsTests, TestClearKeyDecryptor_Init)
+{
+	//GstAampclearkeydecryptor *aampclearkeydecryptor = NULL;
+	//gst_aampclearkeydecryptor_init(aampclearkeydecryptor);
 }
+
