@@ -9879,7 +9879,7 @@ void PrivateInstanceAAMP::FlushStreamSink(double position, double rate)
 		{
 			//Adding midSeekPtsOffset to position value.
 			//Enables us to seek to the desired position in the mp4 fragment.
-			sink->SeekStreamSink(position + GetMidSeekPosOffset(), rate);
+			sink->SeekStreamSink(GetFirstPTS(), rate);
 		}
 		else
 		{
