@@ -25,7 +25,6 @@
 #include "opencdmsessionadapter.h"
 #include "AampDrmHelper.h"
 #include "AampUtils.h"
-#include "playerIarmRfcInterface.h"
 
 #include <assert.h>
 #include <iostream>
@@ -76,7 +75,7 @@ AAMPOCDMSessionAdapter::AAMPOCDMSessionAdapter(std::shared_ptr<AampDrmHelper> dr
 	initAampDRMSystem();
 
 	// Get output protection pointer
-	m_pOutputProtection = PlayerIarmRfcInterface::GetPlayerIarmRfcInterfaceInstance();
+	m_pOutputProtection = AampOutputProtection::GetAampOutputProtectionInstance();
 	AAMPLOG_WARN("AAMPOCDMSessionAdapter :: exit ");
 }
 
@@ -111,6 +110,9 @@ AAMPOCDMSessionAdapter::~AAMPOCDMSessionAdapter()
 		m_pOpenCDMSystem = NULL;
 	}
 
+	if(m_pOutputProtection) {
+			m_pOutputProtection->Release();
+	}
 }
 
 
