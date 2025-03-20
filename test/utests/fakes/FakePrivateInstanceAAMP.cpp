@@ -38,7 +38,7 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) :
 	licenceFromManifest(false),
 	previousAudioType(eAUDIO_UNKNOWN),
 	isPreferredDRMConfigured(false),
-	mTSBEnabled(false),
+	mFogTSBEnabled(false),
 	mLiveOffset(AAMP_LIVE_OFFSET),
 	seek_pos_seconds(-1),
 	rate(0),
@@ -104,6 +104,7 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) :
 	mIsWVKIDWorkaround(false),
 	mAuxAudioLanguage(),
 	mAbsoluteEndPosition(0),
+	mIsLive(false),
 	mIsLiveStream(false),
 	mAampLLDashServiceData{},
 	bLLDashAdjustPlayerSpeed(false),
@@ -241,7 +242,7 @@ void PrivateInstanceAAMP::Tune(const char *mainManifestUrl,
 
 {
 	// Set the Fog TSB flag based on the URL.
-	mTSBEnabled = strcasestr(mainManifestUrl, "tsb?");
+	mFogTSBEnabled = strcasestr(mainManifestUrl, "tsb?");
 }
 
 void PrivateInstanceAAMP::detach()
@@ -272,7 +273,14 @@ bool PrivateInstanceAAMP::GetPauseOnFirstVideoFrameDisp(void)
 
 long long PrivateInstanceAAMP::GetPositionMilliseconds()
 {
-	return 0;
+	long long positionMs = 0;
+
+	if (g_mockPrivateInstanceAAMP != nullptr)
+	{
+		positionMs = g_mockPrivateInstanceAAMP->GetPositionMilliseconds();
+	}
+
+	return positionMs;
 }
 
 bool PrivateInstanceAAMP::SetStateBufferingIfRequired()
@@ -286,10 +294,18 @@ void PrivateInstanceAAMP::NotifyFirstBufferProcessed(const std::string&)
 
 void PrivateInstanceAAMP::StopDownloads()
 {
+	if (g_mockPrivateInstanceAAMP != nullptr)
+	{
+		g_mockPrivateInstanceAAMP->StopDownloads();
+	}
 }
 
 void PrivateInstanceAAMP::ResumeDownloads()
 {
+	if (g_mockPrivateInstanceAAMP != nullptr)
+	{
+		g_mockPrivateInstanceAAMP->ResumeDownloads();
+	}
 }
 
 void PrivateInstanceAAMP::EnableDownloads()
@@ -302,6 +318,10 @@ void PrivateInstanceAAMP::AcquireStreamLock()
 
 void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 {
+	if (g_mockPrivateInstanceAAMP != nullptr)
+	{
+		g_mockPrivateInstanceAAMP->TuneHelper(tuneType, seekWhilePaused);
+	}
 }
 
 void PrivateInstanceAAMP::ReleaseStreamLock()

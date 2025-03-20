@@ -253,7 +253,7 @@ void PrivateInstanceAAMP::Tune(const char *mainManifestUrl, bool autoPlay, const
 
 {
 	// Set the Fog TSB flag based on the URL.
-	mTSBEnabled = strcasestr(mainManifestUrl, "tsb?");
+	mFogTSBEnabled = strcasestr(mainManifestUrl, "tsb?");
 }
 
 void PrivateInstanceAAMP::detach()
@@ -898,6 +898,11 @@ void PrivateInstanceAAMP::EndOfStreamReached(AampMediaType mediaType)
 }
 
 uint32_t PrivateInstanceAAMP::GetAudTimeScale(void)
+{
+	return 0u;
+}
+
+uint32_t PrivateInstanceAAMP::GetSubTimeScale(void)
 {
 	return 0u;
 }

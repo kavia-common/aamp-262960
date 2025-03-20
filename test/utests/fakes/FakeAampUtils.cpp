@@ -562,10 +562,19 @@ std::string aamp_GetConfigPath(const std::string &filename)
 
 	return "FakeAampUtils.cpp";
 }
+
 double RecalculatePTS(AampMediaType mediaType, const void *ptr, size_t len, PrivateInstanceAAMP *aamp)
 {
-	return 0.0;
+	double pts = 0.0;
+
+	if (g_mockAampUtils != nullptr)
+	{
+		pts = g_mockAampUtils->RecalculatePTS(mediaType, ptr, len, aamp);
+	}
+
+	return pts;
 }
+
 TSB::LogLevel ConvertTsbLogLevel(int logLev)
 {
 	return static_cast<TSB::LogLevel>(0);
@@ -581,6 +590,11 @@ bool parseAndValidateSCTE35(const std::string &scte35Data)
 	{
 		return g_mockAampUtils->parseAndValidateSCTE35(scte35Data);
 	}
+	return false;
+}
+
+bool IsContainerEnvironment(void)
+{
 	return false;
 }
 

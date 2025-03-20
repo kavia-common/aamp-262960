@@ -105,7 +105,7 @@ TEST_F(LocalTSBTests, TimeOut_Config_Based_On_Network)
 
 
 	const char *lldUrl = "http://localhost:80/test/manifest.mpd";
-	mPrivateInstanceAAMP->Tune(lldUrl, false);
+	mPrivateInstanceAAMP->Tune(lldUrl, false, "LINEAR_TV");
 
 	EXPECT_EQ(mPrivateInstanceAAMP->mNetworkTimeoutMs, networkTimeout * 1000);
 	EXPECT_EQ(mPrivateInstanceAAMP->mManifestTimeoutMs, networkTimeout * 1000);
@@ -117,13 +117,13 @@ TEST_F(LocalTSBTests, Chunked_With_LLD_And_Config_On)
 	// Chunked key word should trigger TSBSessionManager creation
 	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(_)).WillRepeatedly(Return(false));
 	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_LocalTSBEnabled)).WillOnce(Return(true));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_EnablePTSReStamp)).WillRepeatedly(Return(true));
 
 	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingInt>(_))).WillRepeatedly(Return(0));
 	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingFloat>(_))).WillRepeatedly(Return(0.0));
 	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingString>(_)))
 		.WillRepeatedly(Return(""));
 
-	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(eAAMPConfig_LLDUrlKeyword)).WillOnce(Return("/low/"));	
 	EXPECT_CALL(*g_mockTSBSessionManager, Init()).Times(1);
 	const char *chunkedUrl = "http://localhost:80/low/manifest.mpd";
 
@@ -135,9 +135,75 @@ TEST_F(LocalTSBTests, Chunked_With_LLD_And_Config_On)
 					this->mPrivateInstanceAAMP->SetLLDashServiceData(llData);
 					return eAAMPSTATUS_OK;
 				});
-	mPrivateInstanceAAMP->Tune(chunkedUrl, true);
+	mPrivateInstanceAAMP->Tune(chunkedUrl, true, "LINEAR_TV");
 	EXPECT_TRUE(mPrivateInstanceAAMP->IsLocalAAMPTsb());
-	EXPECT_TRUE(mPrivateInstanceAAMP->IsLocalAAMPTsbInjection());
+	// IsLocalAAMPTsbInjection() is true when Local AAMP TSB is enabled and playing from TSB (not live)
+	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsbInjection());
+}
+
+TEST_F(LocalTSBTests, Config_On_And_PtsReStamp_Off)
+{
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(_)).WillRepeatedly(Return(false));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_LocalTSBEnabled)).WillOnce(Return(true));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_EnablePTSReStamp)).WillRepeatedly(Return(false));
+
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingInt>(_))).WillRepeatedly(Return(0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingFloat>(_))).WillRepeatedly(Return(0.0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingString>(_)))
+		.WillRepeatedly(Return(""));
+
+	EXPECT_CALL(*g_mockTSBSessionManager, Init()).Times(0);
+	const char *url = "http://localhost:80/manifest.mpd";
+
+	mPrivateInstanceAAMP->Tune(url, true, "LINEAR_TV");
+	// IsLocalAAMPTsb() is true if PTS Restamp is enabled and local TSB is enabled in configuration.
+	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsb());
+	// IsLocalAAMPTsbInjection() is true when Local AAMP TSB is enabled and playing from TSB (not live)
+	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsbInjection());
+}
+
+TEST_F(LocalTSBTests, SLD_And_Config_On)
+{
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(_)).WillRepeatedly(Return(false));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_LocalTSBEnabled)).WillOnce(Return(true));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_EnablePTSReStamp)).WillRepeatedly(Return(true));
+
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingInt>(_))).WillRepeatedly(Return(0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingFloat>(_))).WillRepeatedly(Return(0.0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingString>(_)))
+		.WillRepeatedly(Return(""));
+
+	EXPECT_CALL(*g_mockTSBSessionManager, Init()).Times(1);
+	const char *url = "http://localhost:80/manifest.mpd";
+
+	// For standard latency stream case
+	AampLLDashServiceData llData;
+	llData.lowLatencyMode = false;
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP_MPD, Init(_))
+		.WillOnce([this, &llData] {
+					this->mPrivateInstanceAAMP->SetLLDashServiceData(llData);
+					return eAAMPSTATUS_OK;
+				});
+	mPrivateInstanceAAMP->Tune(url, true, "LINEAR_TV");
+	EXPECT_TRUE(mPrivateInstanceAAMP->IsLocalAAMPTsb());
+	// IsLocalAAMPTsbInjection() is true when Local AAMP TSB is enabled and playing from TSB (not live)
+	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsbInjection());
+}
+
+TEST_F(LocalTSBTests, VOD_And_Config_On)
+{
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(_)).WillRepeatedly(Return(false));
+
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingInt>(_))).WillRepeatedly(Return(0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingFloat>(_))).WillRepeatedly(Return(0.0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingString>(_)))
+		.WillRepeatedly(Return(""));
+
+	const char *url = "http://localhost:80/manifest.mpd";
+	mPrivateInstanceAAMP->Tune(url, true, "VOD");
+	// IsLocalAAMPTsb() is false for VOD content
+	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsb());
+	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsbInjection());
 }
 
 TEST_F(LocalTSBTests, Chunked_With_LLD_And_Config_Off)
@@ -151,7 +217,6 @@ TEST_F(LocalTSBTests, Chunked_With_LLD_And_Config_Off)
 	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingString>(_)))
 		.WillRepeatedly(Return(""));
 
-	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(eAAMPConfig_LLDUrlKeyword)).WillOnce(Return("/low/"));
 	// Not expecting creation of TSBSessionManager when config off
 	EXPECT_CALL(*g_mockTSBSessionManager, Init()).Times(0);
 	const char *chunkedUrl = "http://localhost:80/low/manifest.mpd";
@@ -164,7 +229,7 @@ TEST_F(LocalTSBTests, Chunked_With_LLD_And_Config_Off)
 					this->mPrivateInstanceAAMP->SetLLDashServiceData(llData);
 					return eAAMPSTATUS_OK;
 				});
-	mPrivateInstanceAAMP->Tune(chunkedUrl, true);
+	mPrivateInstanceAAMP->Tune(chunkedUrl, true, "LINEAR_TV");
 	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsb());
 	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsbInjection());
 }
@@ -185,50 +250,30 @@ TEST_F(LocalTSBTests, Chunked_Without_LLD_And_Config_On)
 					this->mPrivateInstanceAAMP->SetLLDashServiceData(llData);
 					return eAAMPSTATUS_OK;
 				});
-	mPrivateInstanceAAMP->Tune(chunkedUrl, true);
+	mPrivateInstanceAAMP->Tune(chunkedUrl, true, "LINEAR_TV");
 	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsb());
 	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsbInjection());
 }
 
-
-TEST_F(LocalTSBTests, Configured_LLDKeyword_With_LLD)
+TEST_F(LocalTSBTests, VOD_With_Config_On)
 {
-    // Chunked keyword should trigger TSBSessionManager creation
-    EXPECT_CALL(*g_mockAampConfig, IsConfigSet(_)).WillRepeatedly(Return(true));
-    EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_LocalTSBEnabled)).WillOnce(Return(true));
-    
-    // Handle int return type
-    EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingInt>(_))).WillRepeatedly(Return(0));
+	// We expect TSB session to be created and used if Live, DASH, and TSB is enabled.
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(_)).WillRepeatedly(Return(false));
+	EXPECT_CALL(*g_mockTSBSessionManager, Init()).Times(0);
+	// For non low latency stream case, by default mLowLatencyMode is false
+	AampLLDashServiceData llData;
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP_MPD, Init(_))
+		.WillOnce([this, &llData] {
+					this->mPrivateInstanceAAMP->SetLLDashServiceData(llData);
+					return eAAMPSTATUS_OK;
+				});
 
-    // Handle float return type
-    EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingFloat>(_))).WillRepeatedly(Return(0.0));
+	const char *Url = "http://localhost:80/low/manifest.mpd";
+	mPrivateInstanceAAMP->Tune(Url, true, "VOD");
 
-    // Handle string return type
-    EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingString>(_)))
-        .WillRepeatedly(Return(""));
-
-    // Specific case for eAAMPConfig_LLDKeyword
-    EXPECT_CALL(*g_mockAampConfig, GetConfigValue(eAAMPConfig_LLDUrlKeyword)).WillOnce(Return("configuredkeyword"));
-    
-    EXPECT_CALL(*g_mockTSBSessionManager, Init()).Times(1);
-    
-    const char *chunkedUrl = "http://localhost:80/configuredkeyword/manifest.mpd";
-
-    // For low latency stream case
-    AampLLDashServiceData llData;
-    llData.lowLatencyMode = true;
-    EXPECT_CALL(*g_mockStreamAbstractionAAMP_MPD, Init(_))
-        .WillOnce([this, &llData] {
-            this->mPrivateInstanceAAMP->SetLLDashServiceData(llData);
-            return eAAMPSTATUS_OK;
-        });
-
-    mPrivateInstanceAAMP->Tune(chunkedUrl, true);
-    EXPECT_TRUE(mPrivateInstanceAAMP->IsLocalAAMPTsb());
-    EXPECT_TRUE(mPrivateInstanceAAMP->IsLocalAAMPTsbInjection());
+	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsb());
+	EXPECT_FALSE(mPrivateInstanceAAMP->IsLocalAAMPTsbInjection());
 }
-
-
 
 TEST_F(LocalTSBTests, IncreaseGSTBufferTest_1)
 {
@@ -240,7 +285,7 @@ TEST_F(LocalTSBTests, IncreaseGSTBufferTest_1)
 					this->mPrivateInstanceAAMP->SetLLDashServiceData(llData);
 					return eAAMPSTATUS_OK;
 				});
-	mPrivateInstanceAAMP->Tune(testUrl, true);
+	mPrivateInstanceAAMP->Tune(testUrl, true, "LINEAR_TV");
     #define GETCFG(x) mPrivateInstanceAAMP->mConfig->GetConfigValue(x)
 	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(eAAMPConfig_BWToGstBufferFactor)).WillRepeatedly(Return(0.8));
 	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(eAAMPConfig_GstVideoBufBytes)).WillRepeatedly(Return(GST_VIDEOBUFFER_SIZE_BYTES));
@@ -281,7 +326,7 @@ TEST_F(LocalTSBTests, IncreaseGSTBufferTest_2)
 					this->mPrivateInstanceAAMP->SetLLDashServiceData(llData);
 					return eAAMPSTATUS_OK;
 				});
-	mPrivateInstanceAAMP->Tune(testUrl, true);
+	mPrivateInstanceAAMP->Tune(testUrl, true, "LINEAR_TV");
     #define GETCFG(x) mPrivateInstanceAAMP->mConfig->GetConfigValue(x)
 	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(eAAMPConfig_BWToGstBufferFactor)).WillRepeatedly(Return(0.8));
 	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(eAAMPConfig_GstVideoBufBytes)).WillRepeatedly(Return(GST_VIDEOBUFFER_SIZE_BYTES));
@@ -308,7 +353,7 @@ TEST_F(LocalTSBTests, ScheduleRetuneTest)
 					return eAAMPSTATUS_OK;
 				});
 
-	mPrivateInstanceAAMP->Tune(testUrl, true);
+	mPrivateInstanceAAMP->Tune(testUrl, true, "LINEAR_TV");
 	mPrivateInstanceAAMP->SetState(eSTATE_PLAYING);
 	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_EnableCurlStore)).WillRepeatedly(Return(true));// uninteresting expect call
 

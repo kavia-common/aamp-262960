@@ -25,9 +25,11 @@ class MockTSBReader
 {
 public:
 	MOCK_METHOD(AAMPStatusType, Init, (double, float, TuneType));
-	MOCK_METHOD(std::shared_ptr<TsbFragmentData>, ReadNext, ());
+	MOCK_METHOD(TsbFragmentDataPtr, ReadNext, ());
+	MOCK_METHOD(bool, IsFirstDownload, ());
+	MOCK_METHOD(float, GetPlaybackRate, ());
 };
-extern MockTSBReader *g_mockTSBReader;
-#endif /* AAMP_MOCK_TSB_READER_H */
-	
 
+extern std::shared_ptr<MockTSBReader> g_mockTSBReader;
+
+#endif /* AAMP_MOCK_TSB_READER_H */
