@@ -114,7 +114,7 @@ TESTDATA0 = {
 		{"expect": pts_restamp_utils.LOG_LINE, "callback" : pts_restamp_utils.check_restamp},
 
 		# Play from TSB until a specific fragment is read from AAMP TSB.
-		{"expect": r'\[ReadNext\].*?track-video-periodid-1729780927911-1-repid-trackId-102-tc-0-time-927984026413\.mp4', "end_of_test": True}
+		{"expect": r'\[FindNext\].*?track-video-periodid-1729780927911-1-repid-trackId-102-tc-0-time-927984026413\.mp4', "end_of_test": True}
 	]
 }
 
@@ -220,7 +220,7 @@ TESTDATA3 = {
 		{"expect": trick_modes_pts_restamp_utils.LOG_LINE, "callback" : trick_modes_pts_restamp_utils.check_restamp},
 
 		# Play from TSB until a specific fragment is read, then ff command will be sent.
-		{"expect": r"\[ReadNext\].*?track-video-periodid-1729780927911-1-repid-trackId-102-tc-0-time-927986791213\.mp4", "callback": send_command, "callback_arg": "ff 2"},
+		{"expect": r"\[FindNext\].*?track-video-periodid-1729780927911-1-repid-trackId-102-tc-0-time-927986791213\.mp4", "callback": send_command, "callback_arg": "ff 2"},
 		{"expect": r"\[SetRateInternal\]\[\d+]PLAYER\[0\] rate=2.000000."},
 		{"expect": r"AAMP_EVENT_SPEED_CHANGED current rate=2.000000"},
 
@@ -293,7 +293,7 @@ TESTDATA5 = {
         # When culling starts, store the tsb start position
         {"expect": r'\[UpdateCullingState\]\[\d+\]Resume playback since playlist start position\((\d+.\d+)\) has moved past paused position\(\d+.\d+\)', "min": 26, "max": 38, "callback_once": update_tsb_start},
         # Check that the autoplay is happening with an expected position
-        {"expect": r'\[ReadNext\]\[\d+\]\[video\] Returning fragment: absPos (\d+.\d+)s.*?', "min": 26, "max": 38, "callback_once": verify_autoplay_pos},
+        {"expect": r'\[FindNext\]\[\d+\]\[video\] Returning fragment: absPos (\d+.\d+)s.*?', "min": 26, "max": 38, "callback_once": verify_autoplay_pos},
         {"expect": r"AAMP_EVENT_SPEED_CHANGED current rate=1.000000", "min": 26, "max": 38},
         {"expect": r'AAMPGstPlayerPipeline PAUSED -> PLAYING', "min": 26, "max": 38},
         # Continue playing from TSB until 38s since the start of the test when UpdateProgress is logged from AAMP TSB

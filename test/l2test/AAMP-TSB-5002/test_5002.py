@@ -112,7 +112,7 @@ TESTDATA0 = {
 		{"expect": pts_restamp_utils.LOG_LINE, "callback" : pts_restamp_utils.check_restamp},
 
 		# Play from TSB until a specific fragment is read from AAMP TSB.
-		{"expect": r'\[ReadNext\].*?track-audio-periodid-881036617-([\w:\-\. /\']+)frag-881045325', "end_of_test": True}
+		{"expect": r'\[FindNext\].*?track-audio-periodid-881036617-([\w:\-\. /\']+)frag-881045325', "end_of_test": True}
 	]
 }
 
@@ -215,7 +215,7 @@ TESTDATA3 = {
 		{"expect": trick_modes_pts_restamp_utils.LOG_LINE, "callback" : trick_modes_pts_restamp_utils.check_restamp},
 
 		# Play from TSB until a specific fragment is read, then ff command will be sent.
-		{"expect": r"\[ReadNext\].*?track-audio-periodid-881036617-([\w:\-\. /\']+)frag-881045321", "callback": send_command, "callback_arg": "ff 2"},
+		{"expect": r"\[FindNext\].*?track-audio-periodid-881036617-([\w:\-\. /\']+)frag-881045321", "callback": send_command, "callback_arg": "ff 2"},
 		{"expect": r"\[SetRateInternal\]\[\d+]PLAYER\[0\] rate=2.000000."},
 		{"expect": r"AAMP_EVENT_SPEED_CHANGED current rate=2.000000"},
 
@@ -289,7 +289,7 @@ TESTDATA5 = {
         # When culling starts, store the tsb start position
         {"expect": r'\[UpdateCullingState\]\[\d+\]Resume playback since playlist start position\((\d+.\d+)\) has moved past paused position\(\d+.\d+\)', "min": 18, "max": 24, "callback_once": update_tsb_start},
         # Check that the autoplay is happening with tsb start position
-        {"expect": r'\[ReadNext\]\[\d+\]\[video\] Returning fragment: absPos (\d+.\d+)s.*?', "min": 18, "max": 24, "callback_once": verify_autoplay_pos},
+        {"expect": r'\[FindNext\]\[\d+\]\[video\] Returning fragment: absPos (\d+.\d+)s.*?', "min": 18, "max": 24, "callback_once": verify_autoplay_pos},
         {"expect": r"AAMP_EVENT_SPEED_CHANGED current rate=1.000000", "min": 18, "max": 24},
         {"expect": r'AAMPGstPlayerPipeline PAUSED -> PLAYING', "min": 18, "max": 24},
         # Continue playing from TSB until 24s since the start of the test when UpdateProgress is logged from AAMP TSB

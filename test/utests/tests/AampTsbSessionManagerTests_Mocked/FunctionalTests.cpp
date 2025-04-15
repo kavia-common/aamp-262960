@@ -36,6 +36,7 @@
 using ::testing::_;
 using ::testing::Return;
 using ::testing::NiceMock;
+using ::testing::StrictMock;
 
 AampConfig *gpGlobalConfig{nullptr};
 
@@ -57,7 +58,7 @@ protected:
 
 		// Create mocks for the AAMP objects
 		g_mockPrivateInstanceAAMP = new NiceMock<MockPrivateInstanceAAMP>();
-		g_mockTSBReader = std::make_shared<NiceMock<MockTSBReader>>();
+		g_mockTSBReader = std::make_shared<StrictMock<MockTSBReader>>();
 		g_mockTSBDataManager = new NiceMock<MockTSBDataManager>();
 		g_mockTSBStore = new NiceMock<MockTSBStore>();
 		g_mockMediaStreamContext = new NiceMock<MockMediaStreamContext>();
@@ -120,23 +121,48 @@ protected:
 // Test calling PushNextTsbFragment() for a track that is disabled
 TEST_F(AampTsbSessionManagerTests, TrackDisabled)
 {
+	const uint32_t numFreeFragments = 2;
+
 	mAampTSBSessionManager->GetTsbReader(eMEDIATYPE_VIDEO)->mTrackEnabled = false;
 
-	EXPECT_FALSE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get()));
+	EXPECT_FALSE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get(), numFreeFragments));
 }
 
 // Test the behaviour when reading the next fragment returns nullptr
-TEST_F(AampTsbSessionManagerTests, ReadNextNull)
+TEST_F(AampTsbSessionManagerTests, FindNextNull)
 {
-	mAampTSBSessionManager->GetTsbReader(eMEDIATYPE_VIDEO)->mTrackEnabled = true;
-	EXPECT_CALL(*g_mockTSBReader, ReadNext()).WillOnce(Return(nullptr));
+	const uint32_t numFreeFragments = 2;
 
-	EXPECT_FALSE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get()));
+	mAampTSBSessionManager->GetTsbReader(eMEDIATYPE_VIDEO)->mTrackEnabled = true;
+
+	EXPECT_CALL(*g_mockTSBReader, FindNext(_)).WillOnce(Return(nullptr));
+
+	EXPECT_CALL(*g_mockTSBReader, GetPlaybackRate()).WillOnce(Return(AAMP_NORMAL_PLAY_RATE));
+
+	EXPECT_CALL(*g_mockTSBReader, ReadNext(_)).Times(0);
+
+	EXPECT_FALSE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get(), numFreeFragments));
+}
+
+// Test the behaviour when there are no free fragments in the cache
+TEST_F(AampTsbSessionManagerTests, NoFreeFragments)
+{
+	const uint32_t numFreeFragments = 0;
+
+	mAampTSBSessionManager->GetTsbReader(eMEDIATYPE_VIDEO)->mTrackEnabled = true;
+
+	EXPECT_CALL(*g_mockTSBReader, FindNext(_)).Times(0);
+
+	EXPECT_CALL(*g_mockTSBReader, ReadNext(_)).Times(0);
+
+	EXPECT_FALSE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get(), numFreeFragments));
 }
 
 // Test the behaviour when reading the init fragment fails
 TEST_F(AampTsbSessionManagerTests, ReadInitFragmentFailure)
 {
+	const uint32_t numFreeFragments = 2;
+
 	// Create a dummy TsbInitData object (needed for the constructor)
 	std::shared_ptr<TsbInitData> mockInitData = std::make_shared<TsbInitData>(
 		"dummyInitUrl", eMEDIATYPE_VIDEO, 0.0, StreamInfo{}, "dummyPeriodId", 0
@@ -153,6 +179,7 @@ TEST_F(AampTsbSessionManagerTests, ReadInitFragmentFailure)
 	uint32_t dummyTimeScale = 1000;
 	double dummyPTSOffsetSec = 0.0;
 
+
 	// Create a TsbFragmentData object with the dummy parameters
 	auto mockFragmentData{std::make_shared<TsbFragmentData>(
 		dummyUrl, dummyMediaType, dummyPosition, dummyDuration, dummyPts, dummyDisc,
@@ -160,18 +187,23 @@ TEST_F(AampTsbSessionManagerTests, ReadInitFragmentFailure)
 
 	mAampTSBSessionManager->GetTsbReader(eMEDIATYPE_VIDEO)->mTrackEnabled = true;
 
-	EXPECT_CALL(*g_mockTSBReader, ReadNext()).WillOnce(Return(mockFragmentData));
+	EXPECT_CALL(*g_mockTSBReader, GetPlaybackRate()).WillOnce(Return(AAMP_NORMAL_PLAY_RATE));
+
+	EXPECT_CALL(*g_mockTSBReader, FindNext(_)).WillOnce(Return(mockFragmentData));
+
+	EXPECT_CALL(*g_mockTSBReader, ReadNext(_)).Times(1);
 
 	EXPECT_CALL(*g_mockTSBStore, GetSize(_)).WillRepeatedly(Return(10));
 	// Simulate Read failure for init fragment
 	EXPECT_CALL(*g_mockTSBStore, Read(_, _, _)).WillOnce(Return(TSB::Status::FAILED));
 
-	EXPECT_FALSE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get()));
+	EXPECT_FALSE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get(), numFreeFragments));
 }
 
 // Test that the init fragment is not injected if it has not changed
 TEST_F(AampTsbSessionManagerTests, SameInitFragment)
 {
+	const uint32_t numFreeFragments = 2;
 	std::string dummyUrl = "dummyUrl";
 	AampMediaType dummyMediaType = eMEDIATYPE_VIDEO;
 	double dummyPosition = 0.0;
@@ -193,7 +225,11 @@ TEST_F(AampTsbSessionManagerTests, SameInitFragment)
 	// Last init fragment data is set to the same value as the init fragment data for mockFragmentData
 	mAampTSBSessionManager->GetTsbReader(eMEDIATYPE_VIDEO)->mLastInitFragmentData = mockInitData;
 
-	EXPECT_CALL(*g_mockTSBReader, ReadNext()).WillOnce(Return(mockFragmentData));
+	EXPECT_CALL(*g_mockTSBReader, GetPlaybackRate()).WillOnce(Return(AAMP_NORMAL_PLAY_RATE));
+
+	EXPECT_CALL(*g_mockTSBReader, FindNext(_)).WillOnce(Return(mockFragmentData));
+
+	EXPECT_CALL(*g_mockTSBReader, ReadNext(mockFragmentData)).Times(1);
 
 	// Called by AampTSBSessionManager::Read(). It should be called only once
 	// for the media fragment. It has to return a value > 0
@@ -202,12 +238,13 @@ TEST_F(AampTsbSessionManagerTests, SameInitFragment)
 	// Called only once for the media fragment injection
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheTsbFragment(_)).WillOnce(Return(true));
 
-	EXPECT_TRUE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get()));
+	EXPECT_TRUE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get(), numFreeFragments));
 }
 
 // Test that the init fragment is injected if it has changed
 TEST_F(AampTsbSessionManagerTests, FirstDownload_Success)
 {
+	const uint32_t numFreeFragments = 2;
 	std::string dummyUrl = "dummyUrl";
 	AampMediaType dummyMediaType = eMEDIATYPE_VIDEO;
 	double dummyPosition = 0.0;
@@ -227,7 +264,11 @@ TEST_F(AampTsbSessionManagerTests, FirstDownload_Success)
 
 	mAampTSBSessionManager->GetTsbReader(eMEDIATYPE_VIDEO)->mTrackEnabled = true;
 
-	EXPECT_CALL(*g_mockTSBReader, ReadNext()).WillOnce(Return(mockFragmentData));
+	EXPECT_CALL(*g_mockTSBReader, GetPlaybackRate()).WillOnce(Return(AAMP_NORMAL_PLAY_RATE));
+
+	EXPECT_CALL(*g_mockTSBReader, FindNext(_)).WillOnce(Return(mockFragmentData));
+
+	EXPECT_CALL(*g_mockTSBReader, ReadNext(mockFragmentData)).Times(1);
 
 	// Called by AampTSBSessionManager::Read(), once for the init fragment and
 	// once for the first media fragment. It has to return a value > 0
@@ -236,13 +277,54 @@ TEST_F(AampTsbSessionManagerTests, FirstDownload_Success)
 	// Called for the init fragment injection followed by the first media fragment
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheTsbFragment(_)).Times(2).WillRepeatedly(Return(true));
 
-	EXPECT_TRUE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get()));
+	EXPECT_TRUE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get(), numFreeFragments));
+}
+
+// Test that the init fragment is injected but the fragment is not
+TEST_F(AampTsbSessionManagerTests, OnlyFreeFragmentForInit)
+{
+	const uint32_t numFreeFragments = 2;
+	std::string dummyUrl = "dummyUrl";
+	AampMediaType dummyMediaType = eMEDIATYPE_VIDEO;
+	double dummyPosition = 0.0;
+	double dummyDuration = 1.0;
+	double dummyPts = 0.0;
+	bool dummyDisc = false;
+	std::string dummyPrId = "dummyPeriodId";
+	uint32_t dummyTimeScale = 1000;
+	double dummyPTSOffsetSec = 0.0;
+
+	auto mockInitData = std::make_shared<TsbInitData>("dummyInitUrl", eMEDIATYPE_VIDEO, dummyPosition, StreamInfo{}, "dummyPeriodId", 0);
+	// Create a TsbFragmentData object with the dummy parameters
+	auto mockFragmentData{std::make_shared<TsbFragmentData>(
+		dummyUrl, dummyMediaType, dummyPosition, dummyDuration, dummyPts, dummyDisc,
+		dummyPrId, mockInitData, dummyTimeScale, dummyPTSOffsetSec
+	)};
+
+	mAampTSBSessionManager->GetTsbReader(eMEDIATYPE_VIDEO)->mTrackEnabled = true;
+
+	EXPECT_CALL(*g_mockTSBReader, GetPlaybackRate()).WillRepeatedly(Return(AAMP_NORMAL_PLAY_RATE));
+
+	EXPECT_CALL(*g_mockTSBReader, FindNext(_)).WillOnce(Return(mockFragmentData));
+	EXPECT_CALL(*g_mockTSBReader, ReadNext(_)).Times(0);
+	// CacheFragment not called because need space for both init and media fragments
+	EXPECT_CALL(*g_mockTSBStore, GetSize(_)).Times(0);
+	EXPECT_CALL(*g_mockMediaStreamContext, CacheTsbFragment(_)).Times(0);
+	EXPECT_FALSE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get(), 1));
+
+	EXPECT_CALL(*g_mockTSBReader, FindNext(_)).WillOnce(Return(mockFragmentData));
+	EXPECT_CALL(*g_mockTSBReader, ReadNext(_)).Times(1);
+	// Called twice for init and media fragments
+	EXPECT_CALL(*g_mockTSBStore, GetSize(_)).Times(2).WillRepeatedly(Return(10));
+	EXPECT_CALL(*g_mockMediaStreamContext, CacheTsbFragment(_)).Times(2).WillRepeatedly(Return(true));
+	EXPECT_TRUE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get(), numFreeFragments));
 }
 
 // Test that when skip fragments is called, the next fragment is read
 // and the init fragment for the 2nd test fragment is injected
 TEST_F(AampTsbSessionManagerTests, SkipFragments)
 {
+	const uint32_t numFreeFragments = 2;
 	std::string dummyUrl = "dummyUrl";
 	AampMediaType dummyMediaType = eMEDIATYPE_VIDEO;
 	double dummyPosition = 0.0;
@@ -268,17 +350,18 @@ TEST_F(AampTsbSessionManagerTests, SkipFragments)
 	// Force SkipFragment to be called
 	EXPECT_CALL(*g_mockTSBReader, GetPlaybackRate()).WillRepeatedly(Return(30.0));
 
-	EXPECT_CALL(*g_mockTSBReader, ReadNext()).WillRepeatedly([=]() mutable {
-		static double currentPosition = dummyPosition;
+	EXPECT_CALL(*g_mockTSBReader, GetPlaybackRate()).WillOnce(Return(AAMP_NORMAL_PLAY_RATE));
+
+	EXPECT_CALL(*g_mockTSBReader, FindNext(_)).WillRepeatedly([=](AampTime offset) mutable {
+		static double currentPosition = dummyPosition + offset.inSeconds();
 		auto fragmentData = std::make_shared<TsbFragmentData>(
 			dummyUrl, dummyMediaType, currentPosition, dummyDuration, dummyPts, dummyDisc,
 			dummyPrId, mockInitData, dummyTimeScale, dummyPTSOffsetSec
 		);
-		currentPosition += dummyDuration;
 		return fragmentData;
 	});
 
-	EXPECT_CALL(*g_mockTSBReader, IsFirstDownload()).WillOnce(Return(false));
+	EXPECT_CALL(*g_mockTSBReader, ReadNext(_)).Times(1);
 
 	// Called by AampTSBSessionManager::Read(), once for the init fragment and
 	// once for the first media fragment. It has to return a value > 0
@@ -288,7 +371,7 @@ TEST_F(AampTsbSessionManagerTests, SkipFragments)
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheTsbFragment(_)).Times(2).WillRepeatedly(Return(true));
 
 	// Call PushNextTsbFragment, expect the init fragment to be read and injected
-	EXPECT_TRUE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get()));
+	EXPECT_TRUE(mAampTSBSessionManager->PushNextTsbFragment(mMediaStreamContext.get(), numFreeFragments));
 }
 
 // Test that EnqueueWrite does not call RecalculatePTS when TSBWrite is called with the wrong media type

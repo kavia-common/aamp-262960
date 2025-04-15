@@ -503,27 +503,27 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrackDiffInPTS)
 }
 
 /**
- * @test FunctionalTests::ReadNext_NotInitialized
- * @brief Tests the ReadNext method when the reader is not initialized.
+ * @test FunctionalTests::FindNext_NotInitialized
+ * @brief Tests the FindNext method when the reader is not initialized.
  *
- * This test case verifies that the ReadNext method of AampTsbReader returns nullptr when the reader is not initialized.
+ * This test case verifies that the FindNext method of AampTsbReader returns nullptr when the reader is not initialized.
  *
- * @expect The ReadNext method should return nullptr.
+ * @expect The FindNext method should return nullptr.
  */
-TEST_F(FunctionalTests, ReadNext_NotInitialized)
+TEST_F(FunctionalTests, FindNext_NotInitialized)
 {
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), nullptr);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), nullptr);
 }
 
 /**
- * @test FunctionalTests::ReadNext_ValidFragment
- * @brief Tests the ReadNext method with a valid fragment.
+ * @test FunctionalTests::FindNext_ValidFragment
+ * @brief Tests the FindNext method with a valid fragment.
  *
- * This test case verifies that the ReadNext method of AampTsbReader returns a valid fragment.
+ * This test case verifies that the FindNext method of AampTsbReader returns a valid fragment.
  *
- * @expect The ReadNext method should return a valid fragment.
+ * @expect The FindNext method should return a valid fragment.
  */
-TEST_F(FunctionalTests, ReadNext_ValidFragment)
+TEST_F(FunctionalTests, FindNext_ValidFragment)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -556,18 +556,18 @@ TEST_F(FunctionalTests, ReadNext_ValidFragment)
 	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(_, _)).WillOnce(Return(secondFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos , rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), secondFragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), secondFragment);
 }
 
 /**
- * @test FunctionalTests::ReadNext_NullFragment
- * @brief Tests the ReadNext method with a null fragment.
+ * @test FunctionalTests::FindNext_NullFragment
+ * @brief Tests the FindNext method with a null fragment.
  *
- * This test case verifies that the ReadNext returns nullptr.
+ * This test case verifies that the FindNext returns nullptr.
  *
- * @expect The ReadNext method should return nullptr.
+ * @expect The FindNext method should return nullptr.
  */
-TEST_F(FunctionalTests, ReadNext_NullFragment)
+TEST_F(FunctionalTests, FindNext_NullFragment)
 {
 	double startPos = 0.0;
 	float rate = 1.0f;
@@ -578,18 +578,18 @@ TEST_F(FunctionalTests, ReadNext_NullFragment)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment()).WillOnce(Return(nullptr));
 
 	EXPECT_EQ(mTestableTsbReader->Init(startPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), nullptr);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), nullptr);
 }
 
 /**
- * @test FunctionalTests::ReadNext_ForwardRate
- * @brief Tests the ReadNext method with a forward rate.
+ * @test FunctionalTests::FindAndReadNext_ForwardRate
+ * @brief Tests the FindNext/ReadNext methods with a forward rate.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the rate is forward.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the rate is forward.
  *
- * @expect The ReadNext method should return the next fragment.
+ * @expect The FindNext method should return the next fragment.
  */
-TEST_F(FunctionalTests, ReadNext_ForwardRate)
+TEST_F(FunctionalTests, FindAndReadNext_ForwardRate)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -621,20 +621,20 @@ TEST_F(FunctionalTests, ReadNext_ForwardRate)
 	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(position + duration, _)).WillOnce(Return(nextFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), nextFragment);
-	EXPECT_FALSE(mTestableTsbReader->IsDiscontinuous());
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), nextFragment);
 }
 
 /**
- * @test FunctionalTests::ReadNext_RewindRate
- * @brief Tests the ReadNext method with a rewind rate.
+ * @test FunctionalTests::FindAndReadNext_RewindRate
+ * @brief Tests the FindNext/ReadNext methods with a rewind rate.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the rate is rewind.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the rate is rewind.
  *
- * @expect The ReadNext method should return the previous fragment.
+ * @expect The FindNext method should return the previous fragment.
  */
-TEST_F(FunctionalTests, ReadNext_RewindRate)
+TEST_F(FunctionalTests, FindAndReadNext_RewindRate)
 {
 	float rate = -1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -666,20 +666,20 @@ TEST_F(FunctionalTests, ReadNext_RewindRate)
 	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(position - duration, _)).WillOnce(Return(prevFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), prevFragment);
-	EXPECT_FALSE(mTestableTsbReader->IsDiscontinuous());
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), prevFragment);
 }
 
 /**
- * @test FunctionalTests::ReadNext_Discontinuity
- * @brief Tests the ReadNext method with a discontinuity.
+ * @test FunctionalTests::FindAndReadNext_DiscontinuityForwardRate
+ * @brief Tests the FindNext/ReadNext methods with a discontinuity.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where there is a discontinuity.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where there is a discontinuity.
  *
- * @expect The ReadNext method should return the next fragment and detect discontinuity.
+ * @expect The FindNext/ReadNext methods should return the next fragment and detect discontinuity.
  */
-TEST_F(FunctionalTests, ReadNext_Discontinuity)
+TEST_F(FunctionalTests, FindAndReadNext_DiscontinuityForwardRate)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -705,26 +705,81 @@ TEST_F(FunctionalTests, ReadNext_Discontinuity)
 
 	// Mock data manager
 	EXPECT_CALL(*g_mockTSBDataManager, GetFirstFragment()).WillOnce(Return(fragment));
-	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment()).WillOnce(Return(nextFragment));
+	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment()).WillOnce(Return(fragment));
 	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(_)).WillOnce(Return(fragment));
 	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(_, _)).WillOnce(Return(fragment));
 	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(position + duration, _)).WillOnce(Return(nextFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), nextFragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+	EXPECT_FALSE(mTestableTsbReader->IsDiscontinuous());
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), nextFragment);
+	mTestableTsbReader->ReadNext(nextFragment);
 	EXPECT_TRUE(mTestableTsbReader->IsDiscontinuous());
 }
 
 /**
- * @test FunctionalTests::ReadNext_EOSReached
- * @brief Tests the ReadNext method when the end of stream (EOS) is reached.
+ * @test FunctionalTests::FindAndReadNext_DiscontinuityRewindRate
+ * @brief Tests the FindNext/ReadNext methods with a rewind rate.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the end of stream is reached.
+ * This test case verifies that the discontinuous flag gets updated following FindNext and ReadNext of the current fragment.
  *
- * @expect The ReadNext method should return nullptr when EOS is reached.
+ * @expect The IsDiscontinuous method should return true for the discontinuous fragment.
  */
-TEST_F(FunctionalTests, ReadNext_EOSReached)
+TEST_F(FunctionalTests, FindAndReadNext_DiscontinuityRewindRate)
+{
+	bool isDiscontinuous = false;
+	float rate = -1.0f;
+	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
+
+	// Mock valid fragment data
+	std::string url = "http://example.com";
+	AampMediaType media = eMEDIATYPE_VIDEO;
+	double position = 1000.0;
+	double duration = 5.0;
+	double pts = 0.0;
+	bool discont = true;
+	std::string periodId = "testPeriodId";
+	StreamInfo streamInfo;
+	int profileIdx = 0;
+	uint32_t timeScale = 240000;
+	double PTSOffsetSec = 0.0;
+
+	// Create init data and fragments
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
+	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
+	TsbFragmentDataPtr prevFragment = std::make_shared<TsbFragmentData>(url, media, position - duration, duration, pts - duration, false, periodId, initFragment, timeScale, PTSOffsetSec);
+	fragment->prev = prevFragment;
+	prevFragment->next = fragment;
+
+	// Mock data manager
+	EXPECT_CALL(*g_mockTSBDataManager, GetFirstFragment()).WillOnce(Return(fragment));
+	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment()).WillOnce(Return(fragment));
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(_)).WillOnce(Return(fragment));
+	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(_, _)).WillOnce(Return(fragment));
+	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(position - duration, _)).WillOnce(Return(prevFragment));
+
+	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
+	EXPECT_EQ(mTestableTsbReader->FindNext(isDiscontinuous), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+	EXPECT_FALSE(mTestableTsbReader->IsDiscontinuous());
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(isDiscontinuous), prevFragment);
+	mTestableTsbReader->ReadNext(prevFragment);
+	EXPECT_TRUE(mTestableTsbReader->IsDiscontinuous());
+}
+
+/**
+ * @test FunctionalTests::FindAndReadNext_EOSReached
+ * @brief Tests the FindNext/ReadNext methods when the end of stream (EOS) is reached.
+ *
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the end of stream is reached.
+ *
+ * @expect The IsEos method should return true when EOS is reached.
+ */
+TEST_F(FunctionalTests, FindAndReadNext_EOSReached)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -764,21 +819,27 @@ TEST_F(FunctionalTests, ReadNext_EOSReached)
 		.WillOnce(Return(lastFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), firstFragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), secondFragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), lastFragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), firstFragment);
+	mTestableTsbReader->ReadNext(firstFragment);
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), secondFragment);
+	mTestableTsbReader->ReadNext(secondFragment);
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), lastFragment);
+	mTestableTsbReader->ReadNext(lastFragment);
+
 	EXPECT_TRUE(mTestableTsbReader->IsEos());
 }
 
 /**
- * @test FunctionalTests::ReadNext_CorrectedPosition
- * @brief Tests the ReadNext method with a corrected position.
+ * @test FunctionalTests::FindAndReadNext_CorrectedPosition
+ * @brief Tests the FindNext/ReadNext methods with a corrected position.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the position is corrected.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the position is corrected.
  *
- * @expect The ReadNext method should return the corrected fragment.
+ * @expect The FindNext method should return the corrected fragment.
  */
-TEST_F(FunctionalTests, ReadNext_CorrectedPosition)
+TEST_F(FunctionalTests, FindAndReadNext_CorrectedPosition)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -812,20 +873,22 @@ TEST_F(FunctionalTests, ReadNext_CorrectedPosition)
 	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(position + duration - FLOATING_POINT_EPSILON)).WillOnce(Return(correctedFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), correctedFragment); // Corrected position
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), correctedFragment); // Corrected position
+	mTestableTsbReader->ReadNext(correctedFragment);
 	EXPECT_TRUE(mTestableTsbReader->IsEos());
 }
 
 /**
- * @test FunctionalTests::ReadNext_CorrectedPositionNegativeRate
- * @brief Tests the ReadNext method with a corrected position and negative rate.
+ * @test FunctionalTests::FindAndReadNext_CorrectedPositionNegativeRate
+ * @brief Tests the FindNext/ReadNext methods with a corrected position and negative rate.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the position is corrected and the rate is negative.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the position is corrected and the rate is negative.
  *
- * @expect The ReadNext method should return the corrected fragment.
+ * @expect The FindNext method should return the corrected fragment.
  */
-TEST_F(FunctionalTests, ReadNext_CorrectedPositionNegativeRate)
+TEST_F(FunctionalTests, FindAndReadNext_CorrectedPositionNegativeRate)
 {
 	float rate = -1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -859,20 +922,24 @@ TEST_F(FunctionalTests, ReadNext_CorrectedPositionNegativeRate)
 	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(position - duration - FLOATING_POINT_EPSILON)).WillOnce(Return(correctedFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), correctedFragment); // Corrected position
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), correctedFragment); // Corrected position
+	mTestableTsbReader->ReadNext(correctedFragment);
+
 	EXPECT_TRUE(mTestableTsbReader->IsEos());
 }
 
 /**
- * @test FunctionalTests::ReadNext_PeriodBoundary
- * @brief Tests the ReadNext method with a period boundary.
+ * @test FunctionalTests::FindAndReadNext_PeriodBoundary
+ * @brief Tests the FindNext/ReadNext methods method with a period boundary.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the next fragment is from a different period.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the next fragment is from a different period.
  *
- * @expect The ReadNext method should return the next fragment and detect period boundary.
+ * @expect The FindNext/ReadNext methods should return the next fragment and detect period boundary.
  */
-TEST_F(FunctionalTests, ReadNext_PeriodBoundary)
+TEST_F(FunctionalTests, FindAndReadNext_PeriodBoundary)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -910,23 +977,25 @@ TEST_F(FunctionalTests, ReadNext_PeriodBoundary)
 
 	// Initialize reader with fragment1
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment1);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment2);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment1);
+	mTestableTsbReader->ReadNext(fragment1);
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment2);
+	mTestableTsbReader->ReadNext(fragment2);
 
 	// Period boundary and discontinuity detected
 	EXPECT_TRUE(mTestableTsbReader->IsPeriodBoundary());
-	EXPECT_TRUE(mTestableTsbReader->IsDiscontinuous());
 }
 
 /**
- * @test FunctionalTests::ReadNext_PeriodBoundaryNegativeRate
- * @brief Tests the ReadNext method with trickplay rate.
+ * @test FunctionalTests::FindAndReadNext_PeriodBoundaryTrickPlay
+ * @brief Tests the FindNext/ReadNext methods with trickplay rate.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the previous fragment is from a different period.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the previous fragment is from a different period.
  *
- * @expect The ReadNext method should return the previous fragment without discontinuity as trickplay in progress.
+ * @expect The FindNext/ReadNext methods should return the previous fragment without discontinuity as trickplay in progress.
  */
-TEST_F(FunctionalTests, ReadNext_PeriodBoundaryTrickPlay)
+TEST_F(FunctionalTests, FindAndReadNext_PeriodBoundaryTrickPlay)
 {
 	float rate = -4.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -965,12 +1034,14 @@ TEST_F(FunctionalTests, ReadNext_PeriodBoundaryTrickPlay)
 	// Initialize reader with fragment2
 	double initPosition = position + duration;
 	EXPECT_EQ(mTestableTsbReader->Init(initPosition, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment2);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment1);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment2);
+	mTestableTsbReader->ReadNext(fragment2);
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment1);
+	mTestableTsbReader->ReadNext(fragment1);
 
 	// Trickplay in progress, period boundary, discontinuity is detected from data manager
 	EXPECT_TRUE(mTestableTsbReader->IsPeriodBoundary());
-	EXPECT_TRUE(mTestableTsbReader->IsDiscontinuous());
 }
 
 /**

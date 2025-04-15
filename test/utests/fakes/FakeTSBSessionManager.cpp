@@ -35,8 +35,8 @@ MockTSBSessionManager *g_mockTSBSessionManager = nullptr;
  * @return None
  */
 AampTSBSessionManager::AampTSBSessionManager(PrivateInstanceAAMP* aamp)	:
-        mInitialized_(true), mStopThread_(false), mAamp(aamp), mTSBStore(nullptr),
-        mActiveTuneType(eTUNETYPE_NEW_NORMAL), mLastVideoPos(AAMP_PAUSE_POSITION_INVALID_POSITION),
+		mInitialized_(true), mStopThread_(false), mAamp(aamp), mTSBStore(nullptr),
+		mActiveTuneType(eTUNETYPE_NEW_NORMAL), mLastVideoPos(AAMP_PAUSE_POSITION_INVALID_POSITION),
 		mCulledDuration(0.0), mStoreEndPosition(0.0), mLiveEndPosition(0.0), mTsbMaxDiskStorage(0),
 		mTsbMinFreePercentage(0), mIsoBmffHelper(std::make_shared<IsoBmffHelper>())
 {
@@ -58,10 +58,10 @@ AampTSBSessionManager::~AampTSBSessionManager()
  */
 void AampTSBSessionManager::Init()
 {
-    if (g_mockTSBSessionManager)
-    {
-        g_mockTSBSessionManager->Init();
-    }
+	if (g_mockTSBSessionManager)
+	{
+		g_mockTSBSessionManager->Init();
+	}
 }
 
 /**
@@ -80,27 +80,27 @@ void AampTSBSessionManager::EnqueueWrite(std::string url, std::shared_ptr<Cached
  */
 void AampTSBSessionManager::Flush()
 {
-    if (g_mockTSBSessionManager)
-    {
-        g_mockTSBSessionManager->Flush();
-    }
+	if (g_mockTSBSessionManager)
+	{
+		g_mockTSBSessionManager->Flush();
+	}
 }
 
 AAMPStatusType AampTSBSessionManager::InvokeTsbReaders(double &startPosSec, float rate, TuneType tuneType)
 {
-    return eAAMPSTATUS_OK;
+	return eAAMPSTATUS_OK;
 }
 
 std::shared_ptr<AampTsbReader> AampTSBSessionManager::GetTsbReader(AampMediaType mediaType)
 {
-    std::shared_ptr<AampTsbReader> reader = nullptr;
+	std::shared_ptr<AampTsbReader> reader = nullptr;
 
-    if (g_mockTSBSessionManager)
-    {
-        reader = g_mockTSBSessionManager->GetTsbReader(mediaType);
-    }
+	if (g_mockTSBSessionManager)
+	{
+		reader = g_mockTSBSessionManager->GetTsbReader(mediaType);
+	}
 
-    return reader;
+	return reader;
 }
 
 void AampTSBSessionManager::ProcessWriteQueue()
@@ -109,12 +109,17 @@ void AampTSBSessionManager::ProcessWriteQueue()
 
 double AampTSBSessionManager::CullSegments()
 {
-    return 0.0;
+	return 0.0;
 }
 
-bool AampTSBSessionManager::PushNextTsbFragment(MediaStreamContext *pMediaStreamContext)
+bool AampTSBSessionManager::PushNextTsbFragment(MediaStreamContext *pMediaStreamContext, uint32_t numFreeFragments)
 {
-    return false;
+	bool ret = false;
+	if (g_mockTSBSessionManager)
+	{
+		ret = g_mockTSBSessionManager->PushNextTsbFragment(pMediaStreamContext, numFreeFragments);
+	}
+	return ret;
 }
 
 void AampTSBSessionManager::UpdateProgress(double manifestDuration, double manifestCulledSecondsFromStart)
@@ -135,98 +140,98 @@ void AampTSBSessionManager::InitializeDataManagers()
 
 BitsPerSecond AampTSBSessionManager::GetVideoBitrate()
 {
-    return 0;
+	return 0;
 }
 
 double AampTSBSessionManager::GetManifestEndDelta()
 {
-    return 0;
+	return 0;
 }
 
 double AampTSBSessionManager::GetTotalStoreDuration(AampMediaType mediaType)
 {
-    return 0.0;
+	return 0.0;
 }
 
 std::shared_ptr<AampTsbDataManager> AampTSBSessionManager::GetTsbDataManager(AampMediaType mediaType)
 {
-    return nullptr;
+	return nullptr;
 }
 
 AampMediaType AampTSBSessionManager::ConvertMediaType(AampMediaType mediatype)
 {
-    return mediatype;
+	return mediatype;
 }
 
 bool AampTSBSessionManager::StartAdReservation(const std::string &adBreakId, uint64_t periodPosition, AampTime absPosition)
 {
-    bool ret = false;
-    if (g_mockTSBSessionManager)
-    {
-        ret = g_mockTSBSessionManager->StartAdReservation(adBreakId, periodPosition, absPosition);
-    }
-    return ret;
+	bool ret = false;
+	if (g_mockTSBSessionManager)
+	{
+		ret = g_mockTSBSessionManager->StartAdReservation(adBreakId, periodPosition, absPosition);
+	}
+	return ret;
 }
 
 bool AampTSBSessionManager::EndAdReservation(const std::string &adBreakId, uint64_t periodPosition, AampTime absPosition)
 {
-    bool ret = false;
-    if (g_mockTSBSessionManager)
-    {
-        ret = g_mockTSBSessionManager->EndAdReservation(adBreakId, periodPosition, absPosition);
-    }
-    return ret;
+	bool ret = false;
+	if (g_mockTSBSessionManager)
+	{
+		ret = g_mockTSBSessionManager->EndAdReservation(adBreakId, periodPosition, absPosition);
+	}
+	return ret;
 }
 
 bool AampTSBSessionManager::StartAdPlacement(const std::string &adId, uint32_t relativePosition, AampTime absPosition, double duration, uint32_t offset)
 {
-    bool ret = false;
-    if (g_mockTSBSessionManager)
-    {
-        ret = g_mockTSBSessionManager->StartAdPlacement(adId, relativePosition, absPosition, duration, offset);
-    }
-    return ret;
+	bool ret = false;
+	if (g_mockTSBSessionManager)
+	{
+		ret = g_mockTSBSessionManager->StartAdPlacement(adId, relativePosition, absPosition, duration, offset);
+	}
+	return ret;
 }
 
 bool AampTSBSessionManager::EndAdPlacement(const std::string &adId, uint32_t relativePosition, AampTime absPosition, double duration, uint32_t offset)
 {
-    bool ret = false;
-    if (g_mockTSBSessionManager)
-    {
-        ret = g_mockTSBSessionManager->EndAdPlacement(adId, relativePosition, absPosition, duration, offset);
-    }
-    return ret;
+	bool ret = false;
+	if (g_mockTSBSessionManager)
+	{
+		ret = g_mockTSBSessionManager->EndAdPlacement(adId, relativePosition, absPosition, duration, offset);
+	}
+	return ret;
 }
 
 bool AampTSBSessionManager::EndAdPlacementWithError(const std::string &adId, uint32_t relativePosition, AampTime absPosition, double duration, uint32_t offset)
 {
-    bool ret = false;
-    if (g_mockTSBSessionManager)
-    {
-        ret = g_mockTSBSessionManager->EndAdPlacementWithError(adId, relativePosition, absPosition, duration, offset);
-    }
-    return ret;
+	bool ret = false;
+	if (g_mockTSBSessionManager)
+	{
+		ret = g_mockTSBSessionManager->EndAdPlacementWithError(adId, relativePosition, absPosition, duration, offset);
+	}
+	return ret;
 }
 
 void AampTSBSessionManager::ShiftFutureAdEvents()
 {
-    if (g_mockTSBSessionManager)
-    {
-        g_mockTSBSessionManager->ShiftFutureAdEvents();
-    }
+	if (g_mockTSBSessionManager)
+	{
+		g_mockTSBSessionManager->ShiftFutureAdEvents();
+	}
 }
 
 std::shared_ptr<CachedFragment> AampTSBSessionManager::Read(TsbInitDataPtr initfragdata)
 {
-    return nullptr;
+	return nullptr;
 }
 
 std::shared_ptr<CachedFragment> AampTSBSessionManager::Read(TsbFragmentDataPtr fragmentdata, double &pts)
 {
-    return nullptr;
+	return nullptr;
 }
 
 TsbFragmentDataPtr AampTSBSessionManager::RemoveFragmentDeleteInit(AampMediaType mediatype)
 {
-    return nullptr;
+	return nullptr;
 }

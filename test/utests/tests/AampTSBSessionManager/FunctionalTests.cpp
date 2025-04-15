@@ -389,7 +389,7 @@ TEST_F(FunctionalTests, TSBReadTests)
 			testing::Return(true)  // Return true from the function
 		));
 
-	bool result = mAampTSBSessionManager->PushNextTsbFragment(&videoCtx);
+	bool result = mAampTSBSessionManager->PushNextTsbFragment(&videoCtx, 2);
 	EXPECT_TRUE(result);
 }
 
