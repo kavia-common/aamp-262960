@@ -132,7 +132,7 @@ TEST_F(FunctionalTests, TsbFragmentData_Constructor)
 	AampTime PTSOffsetSec = 123.4;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Create fragment
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -140,7 +140,7 @@ TEST_F(FunctionalTests, TsbFragmentData_Constructor)
 	// Check fragment data
 	EXPECT_STREQ(fragment->GetUrl().c_str(), url.c_str());
 	EXPECT_EQ(fragment->GetMediaType(), media);
-	EXPECT_EQ(fragment->GetAbsPosition(), position);
+	EXPECT_EQ(fragment->GetAbsolutePosition(), position);
 	EXPECT_EQ(fragment->GetDuration(), duration);
 	EXPECT_EQ(fragment->GetPTS(), pts);
 	EXPECT_EQ(fragment->IsDiscontinuous(), discont);
@@ -210,7 +210,7 @@ TEST_F(FunctionalTests, Init_InvalidFirstLastFragment)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Create fragment
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -254,7 +254,7 @@ TEST_F(FunctionalTests, Init_SeekToStart)
 	AampTime PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Create fragment
 	TsbFragmentDataPtr firstFragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -267,10 +267,10 @@ TEST_F(FunctionalTests, Init_SeekToStart)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment())
 		.WillOnce(Return(lastFragment));
 
-	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(firstFragment->GetAbsPosition().inSeconds()))
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(firstFragment->GetAbsolutePosition().inSeconds()))
 		.WillOnce(Return(firstFragment));
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_DOUBLE_EQ(seekPos, firstFragment->GetAbsPosition().inSeconds());
+	EXPECT_DOUBLE_EQ(seekPos, firstFragment->GetAbsolutePosition().inSeconds());
 }
 
 /**
@@ -301,7 +301,7 @@ TEST_F(FunctionalTests, Init_SeekToEnd)
 	AampTime PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Create fragment
 	TsbFragmentDataPtr firstFragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -313,10 +313,10 @@ TEST_F(FunctionalTests, Init_SeekToEnd)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment())
 		.WillOnce(Return(lastFragment));
 
-	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastFragment->GetAbsPosition().inSeconds()))
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastFragment->GetAbsolutePosition().inSeconds()))
 		.WillOnce(Return(lastFragment));
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_DOUBLE_EQ(seekPos, lastFragment->GetAbsPosition().inSeconds());
+	EXPECT_DOUBLE_EQ(seekPos, lastFragment->GetAbsolutePosition().inSeconds());
 }
 
 /**
@@ -347,7 +347,7 @@ TEST_F(FunctionalTests, Init_SeekOutOfRange)
 	AampTime PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Create fragment
 	TsbFragmentDataPtr firstFragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -359,10 +359,10 @@ TEST_F(FunctionalTests, Init_SeekOutOfRange)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment())
 		.WillOnce(Return(lastFragment));
 
-	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastFragment->GetAbsPosition().inSeconds()))
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastFragment->GetAbsolutePosition().inSeconds()))
 		.WillOnce(Return(lastFragment));
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_DOUBLE_EQ(seekPos, lastFragment->GetAbsPosition().inSeconds());
+	EXPECT_DOUBLE_EQ(seekPos, lastFragment->GetAbsolutePosition().inSeconds());
 }
 
 /**
@@ -392,8 +392,8 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrack)
 	AampTime PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr videoInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_VIDEO, streamInfo, periodId, profileIdx);
-	TsbInitDataPtr audioInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_AUDIO, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr videoInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_VIDEO, position, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr audioInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_AUDIO, position, streamInfo, periodId, profileIdx);
 
 	// Create video fragments
 	TsbFragmentDataPtr firstVideoFragment = std::make_shared<TsbFragmentData>(url, eMEDIATYPE_VIDEO, position, duration, pts, discont, periodId, videoInitFragment, timeScale, PTSOffsetSec);
@@ -405,10 +405,10 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrack)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment())
 		.WillOnce(Return(lastVideoFragment));
 
-	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastVideoFragment->GetAbsPosition().inSeconds()))
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastVideoFragment->GetAbsolutePosition().inSeconds()))
 		.WillOnce(Return(lastVideoFragment));
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_DOUBLE_EQ(seekPos, lastVideoFragment->GetAbsPosition().inSeconds());
+	EXPECT_DOUBLE_EQ(seekPos, lastVideoFragment->GetAbsolutePosition().inSeconds());
 	EXPECT_EQ(mTestableTsbReader->GetFirstPTS(), lastVideoFragment->GetPTS());
 
 	// Initialize secondary reader
@@ -427,7 +427,7 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrack)
 		.WillOnce(Return(lastAudioFragment));
 	std::shared_ptr<AampTsbReader> primaryReaderPtr(mTestableTsbReader, [](AampTsbReader *) {});
 	EXPECT_EQ(mTestableSecondaryTsbReader->Init(seekPos, rate, tuneType, primaryReaderPtr), eAAMPSTATUS_OK);
-	EXPECT_DOUBLE_EQ(seekPos, lastVideoFragment->GetAbsPosition().inSeconds());
+	EXPECT_DOUBLE_EQ(seekPos, lastVideoFragment->GetAbsolutePosition().inSeconds());
 	EXPECT_EQ(mTestableSecondaryTsbReader->GetFirstPTS(), lastAudioFragment->GetPTS());
 }
 
@@ -458,8 +458,8 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrackDiffInPTS)
 	AampTime PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr videoInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_VIDEO, streamInfo, periodId, profileIdx);
-	TsbInitDataPtr audioInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_AUDIO, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr videoInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_VIDEO, position, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr audioInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_AUDIO, position, streamInfo, periodId, profileIdx);
 
 	// Create video fragments
 	TsbFragmentDataPtr firstVideoFragment = std::make_shared<TsbFragmentData>(url, eMEDIATYPE_VIDEO, position, duration, pts, discont, periodId, videoInitFragment, timeScale, PTSOffsetSec);
@@ -471,10 +471,10 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrackDiffInPTS)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment())
 		.WillOnce(Return(lastVideoFragment));
 
-	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastVideoFragment->GetAbsPosition().inSeconds()))
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastVideoFragment->GetAbsolutePosition().inSeconds()))
 		.WillOnce(Return(lastVideoFragment));
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(seekPos, lastVideoFragment->GetAbsPosition());
+	EXPECT_EQ(seekPos, lastVideoFragment->GetAbsolutePosition());
 	EXPECT_EQ(mTestableTsbReader->GetFirstPTS(), lastVideoFragment->GetPTS());
 
 	// Initialize secondary reader
@@ -543,7 +543,7 @@ TEST_F(FunctionalTests, ReadNext_ValidFragment)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Mock data manager
 	TsbFragmentDataPtr firstFragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -608,7 +608,7 @@ TEST_F(FunctionalTests, ReadNext_ForwardRate)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	TsbFragmentDataPtr nextFragment = std::make_shared<TsbFragmentData>(url, media, position + duration, duration, pts + duration, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	fragment->next = nextFragment;
@@ -653,7 +653,7 @@ TEST_F(FunctionalTests, ReadNext_RewindRate)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	TsbFragmentDataPtr prevFragment = std::make_shared<TsbFragmentData>(url, media, position - duration, duration, pts - duration, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	fragment->prev = prevFragment;
@@ -698,7 +698,7 @@ TEST_F(FunctionalTests, ReadNext_Discontinuity)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, false, periodId, initFragment, timeScale, PTSOffsetSec);
 	TsbFragmentDataPtr nextFragment = std::make_shared<TsbFragmentData>(url, media, position + duration, duration, pts + duration, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	fragment->next = nextFragment;
@@ -743,7 +743,7 @@ TEST_F(FunctionalTests, ReadNext_EOSReached)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Mock data manager
 	TsbFragmentDataPtr firstFragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -798,7 +798,7 @@ TEST_F(FunctionalTests, ReadNext_CorrectedPosition)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	TsbFragmentDataPtr correctedFragment = std::make_shared<TsbFragmentData>(url, media, correctedPosition, duration, pts + duration, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	fragment->next = correctedFragment;
@@ -845,7 +845,7 @@ TEST_F(FunctionalTests, ReadNext_CorrectedPositionNegativeRate)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	TsbFragmentDataPtr correctedFragment = std::make_shared<TsbFragmentData>(url, media, correctedPosition, duration, pts - duration, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	fragment->prev = correctedFragment;
@@ -892,11 +892,11 @@ TEST_F(FunctionalTests, ReadNext_PeriodBoundary)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments for period 1
-	TsbInitDataPtr initFragment1 = std::make_shared<TsbInitData>(url, media, streamInfo, periodId1, profileIdx);
+	TsbInitDataPtr initFragment1 = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId1, profileIdx);
 	TsbFragmentDataPtr fragment1 = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId1, initFragment1, timeScale, PTSOffsetSec);
 
 	// Create init data and fragments for period 2
-	TsbInitDataPtr initFragment2 = std::make_shared<TsbInitData>(url, media, streamInfo, periodId2, profileIdx);
+	TsbInitDataPtr initFragment2 = std::make_shared<TsbInitData>(url, media, position + duration, streamInfo, periodId2, profileIdx);
 	TsbFragmentDataPtr fragment2 = std::make_shared<TsbFragmentData>(url, media, position + duration, duration, pts, true, periodId2, initFragment2, timeScale, PTSOffsetSec);
 	fragment1->next = fragment2;
 	fragment2->prev = fragment1;
@@ -946,11 +946,11 @@ TEST_F(FunctionalTests, ReadNext_PeriodBoundaryTrickPlay)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments for period 1
-	TsbInitDataPtr initFragment1 = std::make_shared<TsbInitData>(url, media, streamInfo, periodId1, profileIdx);
+	TsbInitDataPtr initFragment1 = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId1, profileIdx);
 	TsbFragmentDataPtr fragment1 = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId1, initFragment1, timeScale, PTSOffsetSec);
 
 	// Create init data and fragments for period 2
-	TsbInitDataPtr initFragment2 = std::make_shared<TsbInitData>(url, media, streamInfo, periodId2, profileIdx);
+	TsbInitDataPtr initFragment2 = std::make_shared<TsbInitData>(url, media, position + duration, streamInfo, periodId2, profileIdx);
 	TsbFragmentDataPtr fragment2 = std::make_shared<TsbFragmentData>(url, media, position + duration, duration, pts, true, periodId2, initFragment2, timeScale, PTSOffsetSec);
 	fragment1->next = fragment2;
 	fragment2->prev = fragment1;

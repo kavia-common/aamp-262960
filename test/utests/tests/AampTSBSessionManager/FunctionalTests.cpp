@@ -165,19 +165,22 @@ TEST_F(FunctionalTests, TSBWriteTests)
 	cachedFragment->initFragment = true;
 	cachedFragment->duration = 0;
 	cachedFragment->position = 0;
+	cachedFragment->absPosition = 1234.0;
 	cachedFragment->fragment.AppendBytes(TEST_DATA, strlen(TEST_DATA));
 
 	// Add video init fragment to TSB successfullly
-	const std::string INIT_URL= std::string(TEST_BASE_URL) + std::string("vinit.mp4");
+	const std::string INIT_URL = std::string(TEST_BASE_URL) + std::string("vinit.mp4");
+	const std::string UNIQUE_INIT_URL = INIT_URL + std::string(".1234");
+
 	cachedFragment->type = eMEDIATYPE_INIT_VIDEO;
 
-	EXPECT_CALL(*g_mockTSBStore, Write(INIT_URL, TEST_DATA, strlen(TEST_DATA))).WillOnce(Return(TSB::Status::OK));
+	EXPECT_CALL(*g_mockTSBStore, Write(UNIQUE_INIT_URL, TEST_DATA, strlen(TEST_DATA))).WillOnce(Return(TSB::Status::OK));
 	EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetVidTimeScale()).WillRepeatedly(Return(1));
 	mAampTSBSessionManager->EnqueueWrite(INIT_URL, cachedFragment, TEST_PERIOD_ID);
 	std::this_thread::sleep_for(std::chrono::milliseconds(25));
 
 	// Add video init fragment to TSB which already exists
-	EXPECT_CALL(*g_mockTSBStore, Write(INIT_URL, TEST_DATA, strlen(TEST_DATA))).WillOnce(Return(TSB::Status::ALREADY_EXISTS));
+	EXPECT_CALL(*g_mockTSBStore, Write(UNIQUE_INIT_URL, TEST_DATA, strlen(TEST_DATA))).WillOnce(Return(TSB::Status::ALREADY_EXISTS));
 	mAampTSBSessionManager->EnqueueWrite(INIT_URL, cachedFragment, TEST_PERIOD_ID);
 	std::this_thread::sleep_for(std::chrono::milliseconds(25));
 
@@ -186,20 +189,19 @@ TEST_F(FunctionalTests, TSBWriteTests)
 	cachedFragment->initFragment = 0;
 	cachedFragment->duration = FRAG_DURATION;  // 3
 	cachedFragment->position += FRAG_DURATION; // pos = 0
-	cachedFragment->absPosition =  1234.0;
 	const std::string VIDEO1_URL = std::string(TEST_BASE_URL) + std::string("video1.mp4");
-	const std::string VIDEO1_UNIQUE = VIDEO1_URL + ".1234";
+	const std::string UNIQUE_VIDEO1_URL = VIDEO1_URL + ".1234";
 
-	EXPECT_CALL(*g_mockTSBStore, Write(VIDEO1_UNIQUE,_,_)).WillOnce(Return(TSB::Status::OK));
+	EXPECT_CALL(*g_mockTSBStore, Write(UNIQUE_VIDEO1_URL,_,_)).WillOnce(Return(TSB::Status::OK));
 	mAampTSBSessionManager->EnqueueWrite(VIDEO1_URL, cachedFragment, TEST_PERIOD_ID);
 	std::this_thread::sleep_for(std::chrono::milliseconds(25));
 
 	// Add video fragment 2 to TSB successfully
 	const std::string VIDEO2_URL = std::string(TEST_BASE_URL) + std::string("video2.mp4");
-	const std::string VIDEO2_UNIQUE = VIDEO2_URL + ".1234";
+	const std::string UNIQUE_VIDEO2_URL = VIDEO2_URL + ".1234";
 	cachedFragment->position += FRAG_DURATION; // pos = 3
 
-	EXPECT_CALL(*g_mockTSBStore, Write(VIDEO2_UNIQUE,_,_)).WillOnce(Return(TSB::Status::ALREADY_EXISTS));
+	EXPECT_CALL(*g_mockTSBStore, Write(UNIQUE_VIDEO2_URL,_,_)).WillOnce(Return(TSB::Status::ALREADY_EXISTS));
 	mAampTSBSessionManager->EnqueueWrite(VIDEO2_URL, cachedFragment, TEST_PERIOD_ID);
 	std::this_thread::sleep_for(std::chrono::milliseconds(25));
 	double TSBDuration = mAampTSBSessionManager->GetTotalStoreDuration(eMEDIATYPE_VIDEO);
@@ -207,15 +209,15 @@ TEST_F(FunctionalTests, TSBWriteTests)
 
 	// Add video fragment 3 to TSB which fails with no space and then writes on next iteration
 	const std::string VIDEO3_URL = std::string(TEST_BASE_URL) + std::string("video3.mp4");
-	const std::string VIDEO3_UNIQUE = VIDEO3_URL + ".1234";
+	const std::string UNIQUE_VIDEO3_URL = VIDEO3_URL + ".1234";
 	cachedFragment->position += FRAG_DURATION; // pos = 6
 
-	EXPECT_CALL(*g_mockTSBStore, Write(VIDEO3_UNIQUE,_,_))
+	EXPECT_CALL(*g_mockTSBStore, Write(UNIQUE_VIDEO3_URL,_,_))
 		.WillOnce(Return(TSB::Status::NO_SPACE))
 		.WillOnce(Return(TSB::Status::OK));
 
-	EXPECT_CALL(*g_mockTSBStore, Delete(INIT_URL)).Times(1);
-	EXPECT_CALL(*g_mockTSBStore, Delete(VIDEO1_UNIQUE)).Times(1);
+	EXPECT_CALL(*g_mockTSBStore, Delete(UNIQUE_INIT_URL)).Times(1);
+	EXPECT_CALL(*g_mockTSBStore, Delete(UNIQUE_VIDEO1_URL)).Times(1);
 	mAampTSBSessionManager->EnqueueWrite(VIDEO3_URL, cachedFragment, TEST_PERIOD_ID);
 	std::this_thread::sleep_for(std::chrono::milliseconds(25));
 
@@ -265,12 +267,14 @@ TEST_F(FunctionalTests, Cullsegments)
 	std::string videoUrl = std::string(TEST_BASE_URL) + std::string("video.mp4");
 	std::string audioUrl = std::string(TEST_BASE_URL) + std::string("audio.mp4");
 
+	// int(cachedFragment->absPosition) is appended to make url unique
+	const std::string videoUrl_unique = videoUrl + std::string(".4567");
+	const std::string audioUrl_unique = audioUrl + std::string(".4567");
+
 	cachedFragment->duration = FRAG_DURATION;
 	cachedFragment->initFragment = false;
 	cachedFragment->type = eMEDIATYPE_VIDEO;
 	cachedFragment->absPosition = 4567;
-	const std::string videoUrl_unique = std::string(TEST_BASE_URL) + std::string("video.mp4.4567"); // int(cachedFragment->absPosition) is appended
-	const std::string audioUrl_unique = std::string(TEST_BASE_URL) + std::string("audio.mp4.4567");
 
 	mAampTSBSessionManager->EnqueueWrite(videoUrl, cachedFragment, TEST_PERIOD_ID);
 	std::this_thread::sleep_for(std::chrono::milliseconds(25));
@@ -302,7 +306,6 @@ TEST_F(FunctionalTests, Cullsegments)
 
 	mAampTSBSessionManager->UpdateProgress(MANIFEST_DURATION, 0);
 
-
 	// Check TSB store duration after culling. Only one fragment each should be present.
 	TSBDuration = mAampTSBSessionManager->GetTotalStoreDuration(eMEDIATYPE_VIDEO);
 	EXPECT_DOUBLE_EQ(TSBDuration, FRAG_DURATION);
@@ -322,6 +325,7 @@ TEST_F(FunctionalTests, TSBReadTests)
 
 	std::shared_ptr<CachedFragment> cachedFragment = std::make_shared<CachedFragment>();
 	cachedFragment->initFragment = true;
+	cachedFragment->absPosition = FRAG_FIRST_ABS_POS;
 	cachedFragment->fragment.AppendBytes(TEST_DATA, TEST_DATA_LEN);
 
 	EXPECT_CALL(*g_mockTSBStore, Write(_,_,_)).WillRepeatedly(Return(TSB::Status::OK));
@@ -329,15 +333,18 @@ TEST_F(FunctionalTests, TSBReadTests)
 	EXPECT_CALL(*g_mockAampUtils, RecalculatePTS(eMEDIATYPE_INIT_VIDEO,_,_,_)).Times(1).WillOnce(Return(0.0));
 	EXPECT_CALL(*g_mockAampUtils, RecalculatePTS(eMEDIATYPE_VIDEO,_,_,_)).Times(2).WillRepeatedly(Return(FRAG_FIRST_PTS));
 
-	std::string initUrl = std::string(TEST_BASE_URL) + std::string("init.mp4");
+	const std::string initUrl = std::string(TEST_BASE_URL) + std::string("init.mp4");
+	const std::string videoUrl = std::string(TEST_BASE_URL) + std::string("video.mp4");
+
+	// int(cachedFragment->absPosition) is appended to make url unique
+	const std::string uniqueInitUrl = initUrl + std::string(".999");
+	const std::string videoUrl_unique = videoUrl + std::string(".999");
+
 	cachedFragment->type = eMEDIATYPE_INIT_VIDEO;
 	mAampTSBSessionManager->EnqueueWrite(initUrl, cachedFragment, TEST_PERIOD_ID);
 	std::this_thread::sleep_for(std::chrono::milliseconds(25));
 
-	const std::string videoUrl = std::string(TEST_BASE_URL) + std::string("video.mp4");
-	const std::string videoUrl_unique = std::string(TEST_BASE_URL) + std::string("video.mp4.999"); // int(cachedFragment->absPosition) is appended
 	cachedFragment->position = FRAG_FIRST_POS;
-	cachedFragment->absPosition = FRAG_FIRST_ABS_POS;
 	cachedFragment->duration = FRAG_DURATION;
 	cachedFragment->PTSOffsetSec = FRAG_PTS_OFFSET;
 	cachedFragment->initFragment = false;
@@ -361,7 +368,7 @@ TEST_F(FunctionalTests, TSBReadTests)
 	EXPECT_FALSE(mAampTSBSessionManager->GetTsbReader(eMEDIATYPE_AUDIO)->TrackEnabled());
 
 	EXPECT_CALL(*g_mockTSBStore, GetSize(_)).WillRepeatedly(Return(TEST_DATA_LEN));
-	EXPECT_CALL(*g_mockTSBStore, Read(initUrl, _, _)).WillOnce(Return(TSB::Status::OK));
+	EXPECT_CALL(*g_mockTSBStore, Read(uniqueInitUrl, _, _)).WillOnce(Return(TSB::Status::OK));
 	EXPECT_CALL(*g_mockTSBStore, Read(videoUrl_unique, _, _)).WillOnce(Return(TSB::Status::OK));
 
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheTsbFragment(_))

@@ -230,8 +230,12 @@ TESTDATA0 = {
     {"expect": r'\[(Read)\]\[TsbStore.cpp.*file="(.*?)"', "callback": record_tsb_store},
     {"expect": r'\[(Delete)\]\[TsbStore.cpp.*file="(.*?)"', "callback": record_tsb_store},
 
-    #Trying to write -header.mp4 again OK, trying to write segment again should fail.
-    {"expect": r'TsbStore.cpp.*?File already exists.*-frag-', "not_expected": True},
+    # Trying to write init or media segment again should fail the test.
+    {"expect": r'TsbStore.cpp.*?File already exists', "not_expected": True},
+
+    # Trying to delete an init or media segment that does not exist should fail the test.
+    {"expect": r'TsbStore.cpp.*?File does not exist', "not_expected": True},
+
     #We need to run for 60 secs so that all ad segments get deleted from tsb store startNumber=881045381 +60 = ...5441
     {"expect": r"\[Read\].*periodid-881036623.*881045441.mp4", "end_of_test":True} # Finish when we start fetching for this period,
 

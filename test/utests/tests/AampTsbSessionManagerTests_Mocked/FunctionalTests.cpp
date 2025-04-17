@@ -139,7 +139,7 @@ TEST_F(AampTsbSessionManagerTests, ReadInitFragmentFailure)
 {
 	// Create a dummy TsbInitData object (needed for the constructor)
 	std::shared_ptr<TsbInitData> mockInitData = std::make_shared<TsbInitData>(
-		"dummyInitUrl", eMEDIATYPE_VIDEO, StreamInfo{}, "dummyPeriodId", 0
+		"dummyInitUrl", eMEDIATYPE_VIDEO, 0.0, StreamInfo{}, "dummyPeriodId", 0
 	);
 
 	// Create dummy parameters
@@ -182,7 +182,7 @@ TEST_F(AampTsbSessionManagerTests, SameInitFragment)
 	uint32_t dummyTimeScale = 1000;
 	double dummyPTSOffsetSec = 0.0;
 
-	auto mockInitData = std::make_shared<TsbInitData>("dummyInitUrl", eMEDIATYPE_VIDEO, StreamInfo{}, "dummyPeriodId", 0);
+	auto mockInitData = std::make_shared<TsbInitData>("dummyInitUrl", eMEDIATYPE_VIDEO, 0.0, StreamInfo{}, "dummyPeriodId", 0);
 	// Create a TsbFragmentData object with the dummy parameters
 	auto mockFragmentData{std::make_shared<TsbFragmentData>(
 		dummyUrl, dummyMediaType, dummyPosition, dummyDuration, dummyPts, dummyDisc,
@@ -218,7 +218,7 @@ TEST_F(AampTsbSessionManagerTests, FirstDownload_Success)
 	uint32_t dummyTimeScale = 1000;
 	double dummyPTSOffsetSec = 0.0;
 
-	auto mockInitData = std::make_shared<TsbInitData>("dummyInitUrl", eMEDIATYPE_VIDEO, StreamInfo{}, "dummyPeriodId", 0);
+	auto mockInitData = std::make_shared<TsbInitData>("dummyInitUrl", eMEDIATYPE_VIDEO, 0.0, StreamInfo{}, "dummyPeriodId", 0);
 	// Create a TsbFragmentData object with the dummy parameters
 	auto mockFragmentData{std::make_shared<TsbFragmentData>(
 		dummyUrl, dummyMediaType, dummyPosition, dummyDuration, dummyPts, dummyDisc,
@@ -255,7 +255,7 @@ TEST_F(AampTsbSessionManagerTests, SkipFragments)
 	StreamInfo dummyStreamInfo;
 	dummyStreamInfo.bandwidthBitsPerSecond = kDefaultBandwidth;
 
-	auto mockInitData = std::make_shared<TsbInitData>("dummyInitUrl", eMEDIATYPE_VIDEO, dummyStreamInfo, "dummyPeriodId", 0);
+	auto mockInitData = std::make_shared<TsbInitData>("dummyInitUrl", eMEDIATYPE_VIDEO, 0.0, dummyStreamInfo, "dummyPeriodId", 0);
 
 	std::shared_ptr<AampTsbReader> tsbReader = mAampTSBSessionManager->GetTsbReader(eMEDIATYPE_VIDEO);
 	// Set the bandwidth of the reader to the same value as the init fragment to ensure that the new init fragment is
