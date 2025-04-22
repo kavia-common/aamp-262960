@@ -1126,7 +1126,6 @@ llmax
 llmin
 llong
 llprofile
-llround
 llservice
 lltarget
 llu
@@ -1992,7 +1991,6 @@ strncpy
 strpbrk
 strptime
 strstr
-mystrstr
 strtok
 stt
 sttaus
