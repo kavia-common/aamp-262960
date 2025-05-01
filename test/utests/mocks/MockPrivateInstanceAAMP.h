@@ -26,8 +26,9 @@
 class MockPrivateInstanceAAMP
 {
 public:
-
-    MOCK_METHOD(void, StartPausePositionMonitoring, (long long pausePositionMilliseconds));
+	MOCK_METHOD(void, Stop, (bool sendStateChangeEvent));
+	
+	MOCK_METHOD(void, StartPausePositionMonitoring, (long long pausePositionMilliseconds));
 
     MOCK_METHOD(void, StopPausePositionMonitoring, (std::string reason));
 
@@ -38,13 +39,13 @@ public:
     MOCK_METHOD(bool, GetFile, (std::string remoteUrl, AampMediaType mediaType, AampGrowableBuffer *buffer, std::string& effectiveUrl,
                 int * http_error, double *downloadTime, const char *range, unsigned int curlInstance,
                 bool resetBuffer, BitsPerSecond *bitrate, int * fogError,
-                double fragmentDurationSeconds, ProfilerBucketType bucketType));
+                double fragmentDurationSeconds, ProfilerBucketType bucketType, int maxInitDownloadTimeMS));
     MOCK_METHOD(void, SetStreamFormat, (StreamOutputFormat videoFormat, StreamOutputFormat audioFormat, StreamOutputFormat auxFormat));
 
     MOCK_METHOD(std::string, GetAvailableAudioTracks, (bool allTrack));
     MOCK_METHOD(int,GetAudioTrack,());
     MOCK_METHOD(void, SendErrorEvent, (AAMPTuneFailure, const char *, bool, int32_t, int32_t, int32_t, const std::string &));
-    MOCK_METHOD(void, SendStreamTransfer, (AampMediaType, AampGrowableBuffer*, double, double, double, bool, bool));
+    MOCK_METHOD(void, SendStreamTransfer, (AampMediaType, AampGrowableBuffer*, double, double, double, double, bool, bool));
     MOCK_METHOD(bool, SendStreamCopy, (AampMediaType, const void *, size_t, double, double, double));
     MOCK_METHOD(MediaFormat,GetMediaFormatTypeEnum,());
     MOCK_METHOD(long long, GetPositionMs, ());
@@ -72,6 +73,11 @@ public:
     MOCK_METHOD(void, StopDownloads, ());
     MOCK_METHOD(void, ResumeDownloads, ());
     MOCK_METHOD(void, TuneHelper, (TuneType tuneType, bool seekWhilePaused));
+    MOCK_METHOD(AampTSBSessionManager*, GetTSBSessionManager, ());
+    MOCK_METHOD(void, NotifyOnEnteringLive, ());
+
+    MOCK_METHOD(void, SendAdPlacementEvent, (AAMPEventType, const std::string &, uint32_t, uint64_t, uint32_t, uint32_t, bool, long));
+    MOCK_METHOD(void, SendAdReservationEvent, (AAMPEventType, const std::string &, uint64_t, uint64_t, bool));
 };
 
 extern MockPrivateInstanceAAMP *g_mockPrivateInstanceAAMP;

@@ -40,7 +40,7 @@ std::shared_ptr<TsbFragmentData> AampTsbDataManager::GetFragment(double position
 	}
 }
 
-bool AampTsbDataManager::AddInitFragment(std::string &url, AampMediaType media, const StreamInfo &streamInfo, std::string &periodId, int profileIdx)
+bool AampTsbDataManager::AddInitFragment(std::string &url, AampMediaType media, const StreamInfo &streamInfo, std::string &periodId, double absPosition, int profileIdx)
 {
 	return false;
 }

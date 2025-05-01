@@ -29,7 +29,7 @@
 #include "AampConstants.h"
 #include "AampCacheHandler.h"
 #include "AampUtils.h"
-#include "playerIarmRfcInterface.h"
+#include "PlayerIarmRfcInterface.h"
 #include "iso639map.h"
 #include "fragmentcollector_mpd.h"
 #include "admanager_mpd.h"
@@ -39,9 +39,7 @@
 #include "hdmiin_shim.h"
 #include "compositein_shim.h"
 #include "ota_shim.h"
-#ifdef USE_CPP_THUNDER_PLUGIN_ACCESS
 #include "rmf_shim.h"
-#endif
 #include "_base64.h"
 #include "base16.h"
 #include "aampgstplayer.h"
@@ -50,7 +48,7 @@
 #include "SubtecFactory.hpp"
 #include "AampGrowableBuffer.h"
 
-#include "AampCCManager.h"
+#include "PlayerCCManager.h"
 
 #ifdef AAMP_TELEMETRY_SUPPORT
 #include <AampTelemetry2.hpp>
@@ -78,6 +76,7 @@
 
 #include <sched.h>
 #include "AampTSBSessionManager.h"
+#include "SocUtils.h"
 
 #define LOCAL_HOST_IP       "127.0.0.1"
 #define AAMP_MAX_TIME_BW_UNDERFLOWS_TO_TRIGGER_RETUNE_MS (20*1000LL)
@@ -239,7 +238,7 @@ static constexpr const char *ADEVENT_STR[] =
 
 static constexpr const char *mMediaFormatName[] =
 {
-    "HLS","DASH","PROGRESSIVE","HLS_MP4","OTA","HDMI_IN","COMPOSITE_IN","SMOOTH_STREAMING", "RMF", "UNKNOWN"
+	"HLS","DASH","PROGRESSIVE","HLS_MP4","OTA","HDMI_IN","COMPOSITE_IN","SMOOTH_STREAMING", "RMF", "UNKNOWN"
 };
 
 static_assert(sizeof(mMediaFormatName)/sizeof(mMediaFormatName[0]) == (eMEDIAFORMAT_UNKNOWN + 1), "Ensure 1:1 mapping between mMediaFormatName[] and enum MediaFormat");
@@ -424,6 +423,28 @@ static MediaTypeTelemetry aamp_GetMediaTypeForTelemetry(AampMediaType type)
 }
 
 /**
+ * @brief Updates a vector of CCTrackInfo objects with data from a vector of TextTrackInfo objects.
+ *
+ * This function clears the provided `updatedTextTracks` vector and populates it with
+ * CCTrackInfo objects created from the data in the `textTracksCopy` vector.
+ *
+ * @param[in] textTracksCopy A vector of TextTrackInfo objects to be processed.
+ * @param[out] updatedTextTracks A vector of CCTrackInfo objects to be updated with the processed data.
+ */
+void PrivateInstanceAAMP::UpdateCCTrackInfo(const std::vector<TextTrackInfo>& textTracksCopy, std::vector<CCTrackInfo>& updatedTextTracks)
+{
+    updatedTextTracks.clear(); // Clear the vector to ensure no stale data remains.
+
+    for (const auto& track : textTracksCopy)
+    {
+        CCTrackInfo ccTrack;
+        ccTrack.language = track.language;
+        ccTrack.instreamId = track.instreamId;
+        updatedTextTracks.push_back(ccTrack);
+    }
+}
+
+/**
  * @brief de-fog playback URL to play directly from CDN instead of fog
  * @param[in][out] dst Buffer containing URL
  */
@@ -582,11 +603,15 @@ size_t PrivateInstanceAAMP::HandleSSLWriteCallback ( char *ptr, size_t size, siz
 
 		if(mCtx)
 		{
-			bool ischunkMode = context->aamp->GetLLDashChunkMode();
-			if(context->aamp->GetLLDashServiceData()->lowLatencyMode && ischunkMode && !mCtx->IsLocalTSBInjection() && ptr && (numBytesForBlock > 0) &&
-					(context->mediaType == eMEDIATYPE_VIDEO ||
-					context->mediaType ==  eMEDIATYPE_AUDIO ||
-					context->mediaType ==  eMEDIATYPE_SUBTITLE))
+			bool ischunkMode = context->aamp->GetLLDashServiceData()->lowLatencyMode &&
+							   context->aamp->GetLLDashChunkMode() &&
+							   !mCtx->IsLocalTSBInjection() &&
+							   !(IsLocalAAMPTsb() && pipeline_paused);
+
+			if (ischunkMode && ptr && (numBytesForBlock > 0) &&
+				(context->mediaType == eMEDIATYPE_VIDEO ||
+				context->mediaType ==  eMEDIATYPE_AUDIO ||
+				context->mediaType ==  eMEDIATYPE_SUBTITLE))
 			{
 				// Release PrivateInstanceAAMP mutex to unblock async APIs
 				lock.unlock();
@@ -1046,13 +1071,9 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) : mReportProgressPo
 	,mMutexPlaystart()
 	,mNetworkBandwidth(0)
 	,mTimeToTopProfile(0)
-#ifdef AAMP_HLS_DRM
 	, fragmentCdmEncrypted(false) ,drmParserMutex(), aesCtrAttrDataList()
 	, drmSessionThreadStarted(false), createDRMSessionThreadID()
-#endif
-#if defined(AAMP_MPD_DRM) || defined(AAMP_HLS_DRM)
 	, mDRMSessionManager(NULL)
-#endif
 	,  mPreCachePlaylistThreadId(), mPreCacheDnldList()
 	, mPreCacheDnldTimeWindow(0), mParallelPlaylistFetchLock(), mAppName()
 	, mProgressReportFromProcessDiscontinuity(false)
@@ -1147,6 +1168,7 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) : mReportProgressPo
 	, mNextPeriodScaledPtoStartTime(0)
 	, mOffsetFromTunetimeForSAPWorkaround(0)
 	, mLanguageChangeInProgress(false)
+	, mAampTsbLanguageChangeInProgress(false)
 	, mSupportedTLSVersion(0)
 	, mbSeeked(false)
 	, mFailureReason("")
@@ -1228,10 +1250,8 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) : mReportProgressPo
 	preferredTextLanguagesString = GETCONFIGVALUE_PRIV(eAAMPConfig_PreferredTextLanguage);
 	preferredTextLabelString = GETCONFIGVALUE_PRIV(eAAMPConfig_PreferredTextLabel);
 	preferredTextTypeString = GETCONFIGVALUE_PRIV(eAAMPConfig_PreferredTextType);
-#if defined(AAMP_MPD_DRM) || defined(AAMP_HLS_DRM)
 	int maxDrmSession = GETCONFIGVALUE_PRIV(eAAMPConfig_MaxDASHDRMSessions);
 	mDRMSessionManager = new AampDRMSessionManager(maxDrmSession, this);
-#endif
 	mSubLanguage = GETCONFIGVALUE_PRIV(eAAMPConfig_SubTitleLanguage);
 	for (int i = 0; i < eCURLINSTANCE_MAX; i++)
 	{
@@ -1257,6 +1277,7 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) : mReportProgressPo
 		lastUnderFlowTimeMs[i] = 0;
 		mProcessingDiscontinuity[i] = false;
 		mIsDiscontinuityIgnored[i] = false;
+		mbNewSegmentEvtSent[i] = true;
 	}
 	{
 		std::lock_guard<std::mutex> guard(gMutex);
@@ -1282,9 +1303,7 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) : mReportProgressPo
 	mCustomHeaders["Connection:"] = std::vector<std::string> { "Keep-Alive" };
 	preferredLanguagesList.push_back("en");
 
-#ifdef AAMP_HLS_DRM
 	memset(&aesCtrAttrDataList, 0, sizeof(aesCtrAttrDataList));
-#endif
 	mHarvestCountLimit = GETCONFIGVALUE_PRIV(eAAMPConfig_HarvestCountLimit);
 	mHarvestConfig = GETCONFIGVALUE_PRIV(eAAMPConfig_HarvestConfig);
 	mAsyncTuneEnabled = ISCONFIGSET_PRIV(eAAMPConfig_AsyncTune);
@@ -1300,7 +1319,7 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) : mReportProgressPo
 PrivateInstanceAAMP::~PrivateInstanceAAMP()
 {
 	StopPausePositionMonitoring("AAMP destroyed");
-	AampCCManager::GetInstance()->Release(mCCId);
+	PlayerCCManager::GetInstance()->Release(mCCId);
 	mCCId = 0;
 	{
 		std::lock_guard<std::mutex> guard(gMutex);
@@ -1318,14 +1337,10 @@ PrivateInstanceAAMP::~PrivateInstanceAAMP()
 		std::lock_guard<std::recursive_mutex> guard(mLock);
 		SAFE_DELETE(mVideoEnd);
 	}
-#ifdef AAMP_HLS_DRM
 	aesCtrAttrDataList.clear();
-#endif
 	SAFE_DELETE(mAampCacheHandler);
 
-#if defined(AAMP_MPD_DRM) || defined(AAMP_HLS_DRM)
 	SAFE_DELETE(mDRMSessionManager);
-#endif
 	if( ISCONFIGSET_PRIV(eAAMPConfig_EnableCurlStore) )
 	{
 		for (int i = 0; i < eCURLINSTANCE_MAX; i++)
@@ -1342,12 +1357,6 @@ PrivateInstanceAAMP::~PrivateInstanceAAMP()
 			mCurlShared = NULL;
 		}
 	}
-
-	if(pPlayerIarmRfcInterface)
-	{
-		pPlayerIarmRfcInterface.reset();
-	}
-
 
 	SAFE_DELETE(mEventManager);
 	SAFE_DELETE(mCMCDCollector);
@@ -1718,6 +1727,7 @@ void PrivateInstanceAAMP::SetIsPeriodChangeMarked(bool value)
 	// CID:306170 - Data race condition
 	std::lock_guard<std::mutex>lock(mDiscoCompleteLock);
 	mIsPeriodChangeMarked = value;
+	AAMPLOG_TRACE("isPeriodChangeMarked %d", mIsPeriodChangeMarked);
 
 	if (false == mIsPeriodChangeMarked)
 	{
@@ -2024,6 +2034,8 @@ void PrivateInstanceAAMP::ReportProgress(bool sync, bool beginningOfStream)
 
 		//Report Progress report position based on Availability Start Time
 		start = (culledSeconds*1000.0);
+		AAMPLOG_TRACE("position = %fms, start = %fms, ProgressReportOffset = %fms, ReportProgressPosn = %fms",
+                        position, start , (mProgressReportOffset * 1000), mReportProgressPosn);
 		if((mProgressReportOffset >= 0) && !IsUninterruptedTSB())
 		{
 			end = (mAbsoluteEndPosition * 1000);
@@ -2040,7 +2052,7 @@ void PrivateInstanceAAMP::ReportProgress(bool sync, bool beginningOfStream)
 		}
 		else if (position < start)
 		{ // clamp start
-			//AAMPLOG_WARN("aamp clamp start");
+			AAMPLOG_WARN( "clamp position %fms < start %fms", position, start );
 			position = start;
 		}
 		DeliverAdEvents(false, position); // use progress reporting as trigger to belatedly deliver ad events
@@ -2048,16 +2060,16 @@ void PrivateInstanceAAMP::ReportProgress(bool sync, bool beginningOfStream)
 
 		if(ISCONFIGSET_PRIV(eAAMPConfig_ReportVideoPTS))
 		{
-				/*For HLS, tsprocessor.cpp removes the base PTS value and sends to gstreamer.
-				**In order to report PTS of video currently being played out, we add the base PTS
-				**to video PTS received from gstreamer
-				*/
-				/*For DASH,mVideoBasePTS value will be zero */
-				StreamSink *sink = AampStreamSinkManager::GetInstance().GetStreamSink(this);
-				if (sink)
-				{
-					videoPTS = sink->GetVideoPTS() + mVideoBasePTS;
-				}
+			/*For HLS, tsprocessor.cpp removes the base PTS value and sends to gstreamer.
+			**In order to report PTS of video currently being played out, we add the base PTS
+			**to video PTS received from gstreamer
+			*/
+			/*For DASH,mVideoBasePTS value will be zero */
+			StreamSink *sink = AampStreamSinkManager::GetInstance().GetStreamSink(this);
+			if (sink)
+			{
+				videoPTS = sink->GetVideoPTS() + mVideoBasePTS;
+			}
 		}
 		{
 			std::lock_guard<std::recursive_mutex> guard(mStreamLock);
@@ -2098,13 +2110,13 @@ void PrivateInstanceAAMP::ReportProgress(bool sync, bool beginningOfStream)
 		}
 
 		// If tsb is not available for linear send -1  for start and end
-                // so that xre detect this as tsbless playback
-                // Override above logic if mEnableSeekableRange is set, used by third-party apps
-                if (!ISCONFIGSET_PRIV(eAAMPConfig_EnableSeekRange) && (mContentType == ContentType_LINEAR && !mFogTSBEnabled && !IsLocalAAMPTsb()))
-                {
-                        start = -1;
-                        end = -1;
-                }
+		// so that xre detect this as tsbless playback
+		// Override above logic if mEnableSeekableRange is set, used by third-party apps
+		if (!ISCONFIGSET_PRIV(eAAMPConfig_EnableSeekRange) && (mContentType == ContentType_LINEAR && !mFogTSBEnabled && !IsLocalAAMPTsb()))
+		{
+			start = -1;
+			end = -1;
+		}
 
 		if(IsLiveStream())
 		{
@@ -2191,7 +2203,8 @@ void PrivateInstanceAAMP::ReportProgress(bool sync, bool beginningOfStream)
 			if (ISCONFIGSET_PRIV(eAAMPConfig_ProgressLogging))
 			{
 				static int tick;
-				if ((tick++ % 4) == 0)
+				int divisor = GETCONFIGVALUE_PRIV(eAAMPConfig_ProgressLoggingDivisor);
+				if( divisor==0 || (tick++ % divisor) == 0 )
 				{
 					AAMPLOG_MIL("aamp pos: [%ld..%ld..%ld..%lld..%.2f..%.2f..%s..%ld..%ld..%.2f]",
 						(long)(start / 1000),
@@ -2199,7 +2212,7 @@ void PrivateInstanceAAMP::ReportProgress(bool sync, bool beginningOfStream)
 						(long)(end / 1000),
 						(long long) videoPTS,
 						(double)(bufferedDuration / 1000.0),
-					        (latency / 1000),
+						(latency / 1000),
 						seiTimecode.c_str(),
 						mpStreamAbstractionAAMP->GetVideoBitrate(),
 						mNetworkBandwidth,
@@ -2267,9 +2280,10 @@ void PrivateInstanceAAMP::ReportAdProgress(bool sync, double positionMs)
 
 		if (ISCONFIGSET_PRIV(eAAMPConfig_ProgressLogging))
 		{
-			static int tick2;
+			static int tick;
 			uint64_t adEnd = mAdAbsoluteStartTime + mAdDuration;
-			if ((tick2++ % 4) == 0)
+			int divisor = GETCONFIGVALUE_PRIV(eAAMPConfig_ProgressLoggingDivisor);
+			if( divisor==0 || (tick++ % divisor) == 0 )
 			{
 				AAMPLOG_WARN("AdId:%s pos:  %" PRIu64 "..%.2lf..%" PRIu64 "..%.2f%%)", mAdProgressId.c_str(), mAdAbsoluteStartTime/1000, curPosition/1000, adEnd/1000, pct);
 			}
@@ -2789,9 +2803,8 @@ void PrivateInstanceAAMP::SendErrorEvent(AAMPTuneFailure tuneFailure, const char
 	}
 }
 
-void PrivateInstanceAAMP::LicenseRenewal(std::shared_ptr<AampDrmHelper> drmHelper, void* userData)
+void PrivateInstanceAAMP::LicenseRenewal(DrmHelperPtr drmHelper, void* userData)
 {
-#if defined(AAMP_MPD_DRM) || defined(AAMP_HLS_DRM)
 	if (mDRMSessionManager == nullptr)
 	{
 		SendAnomalyEvent(ANOMALY_WARNING, "Failed to renew license as mDrmSessionManager not available");
@@ -2799,9 +2812,6 @@ void PrivateInstanceAAMP::LicenseRenewal(std::shared_ptr<AampDrmHelper> drmHelpe
 		return;
 	}
 	mDRMSessionManager->renewLicense(drmHelper, userData, this);
-#else
-	AAMPLOG_ERR("DRM is not supported");
-#endif
 }
 
 /**
@@ -2921,11 +2931,11 @@ void PrivateInstanceAAMP::NotifySpeedChanged(float rate, bool changeState)
 	{
 		if (rate == AAMP_NORMAL_PLAY_RATE)
 		{
-			AampCCManager::GetInstance()->SetTrickplayStatus(false);
+			PlayerCCManager::GetInstance()->SetTrickplayStatus(false);
 		}
 		else
 		{
-			AampCCManager::GetInstance()->SetTrickplayStatus(true);
+			PlayerCCManager::GetInstance()->SetTrickplayStatus(true);
 		}
 	}
 	if(ISCONFIGSET_PRIV(eAAMPConfig_RepairIframes))
@@ -3185,7 +3195,7 @@ void PrivateInstanceAAMP::NotifyEOSReached()
 	bool isDiscontinuity = IsDiscontinuityProcessPending();
 	bool isLive = IsLive();
 
-	AAMPLOG_WARN("Enter . processingDiscontinuity %d isLive %d", isDiscontinuity, isLive);
+	AAMPLOG_MIL("Enter . processingDiscontinuity %d isLive %d", isDiscontinuity, isLive);
 	mDiscontinuityFound = isDiscontinuity;
 	if(mDiscontinuityFound)
 	{
@@ -3416,7 +3426,8 @@ void PrivateInstanceAAMP::LogTuneComplete(void)
 	mTuneMetrics.mTimedMetadataDuration      = (int)mTimedMetadataDuration;
 	mTuneMetrics.mTuneAttempts 		 = mTuneAttempts;
 	mTuneMetrics.streamType 		 = streamType;
-	mTuneMetrics.mFogTSBEnabled                 = mFogTSBEnabled;
+	mTuneMetrics.mFogTSBEnabled              = mFogTSBEnabled;
+	mTuneMetrics.mFirstTune                  = mFirstTune;
 	bool eventAvailStatus = IsEventListenerAvailable(AAMP_EVENT_TUNE_TIME_METRICS);
 	std::string tuneData("");
 	activeInterfaceWifi =  pPlayerIarmRfcInterface->GetActiveInterface();
@@ -3813,9 +3824,40 @@ BitsPerSecond PrivateInstanceAAMP::GetCurrentlyAvailableBandwidth(void)
 }
 
 /**
+ * @brief Set track data for CMCD data collection
+ *
+ * @param mediaType Type of media track (video or audio)
+ */
+void PrivateInstanceAAMP::SetCMCDTrackData(AampMediaType mediaType)
+{
+	MediaTrack *mediaTrack = NULL;
+	BitsPerSecond currentBitrate;
+	switch( mediaType )
+	{
+		case eMEDIATYPE_VIDEO:
+			currentBitrate = mpStreamAbstractionAAMP->GetVideoBitrate();
+			mediaTrack = mpStreamAbstractionAAMP->GetMediaTrack(eTRACK_VIDEO);
+			break;
+		case eMEDIATYPE_AUDIO:
+			currentBitrate = mpStreamAbstractionAAMP->GetAudioBitrate();
+			mediaTrack = mpStreamAbstractionAAMP->GetMediaTrack(eTRACK_AUDIO);
+			break;
+		default:
+			break;
+	}
+	if( mediaTrack )
+	{
+		int bufferedDurationMs = (int)(mediaTrack->GetBufferedDuration()*1000);
+		bool bufferRedStatus = (mediaTrack->GetBufferStatus() == BUFFER_STATUS_RED);
+		int kBitsPerSecond = (int)(currentBitrate/1000);
+		mCMCDCollector->SetTrackData( mediaType, bufferRedStatus, bufferedDurationMs, kBitsPerSecond, IsMuxedStream() );
+	}
+}
+
+/**
  * @brief Download a file from the CDN
  */
-bool PrivateInstanceAAMP::GetFile( std::string remoteUrl, AampMediaType mediaType, AampGrowableBuffer *buffer, std::string& effectiveUrl, int * http_error, double *downloadTimeS, const char *range, unsigned int curlInstance, bool resetBuffer, BitsPerSecond *bitrate, int * fogError, double fragmentDurationS, ProfilerBucketType bucketType )
+bool PrivateInstanceAAMP::GetFile( std::string remoteUrl, AampMediaType mediaType, AampGrowableBuffer *buffer, std::string& effectiveUrl, int * http_error, double *downloadTimeS, const char *range, unsigned int curlInstance, bool resetBuffer, BitsPerSecond *bitrate, int * fogError, double fragmentDurationS, ProfilerBucketType bucketType, int maxInitDownloadTimeMS)
 {
 	if( bucketType!=PROFILE_BUCKET_TYPE_COUNT)
 	{
@@ -3837,7 +3879,9 @@ bool PrivateInstanceAAMP::GetFile( std::string remoteUrl, AampMediaType mediaTyp
 	{
 		case eMEDIATYPE_INIT_VIDEO:
 		case eMEDIATYPE_INIT_AUDIO:
+		case eMEDIATYPE_INIT_SUBTITLE:
 		case eMEDIATYPE_INIT_AUX_AUDIO:
+		case eMEDIATYPE_INIT_IFRAME:
 			maxDownloadAttempt += GETCONFIGVALUE_PRIV(eAAMPConfig_InitFragmentRetryCount);
 			break;
 		default:
@@ -3907,39 +3951,12 @@ bool PrivateInstanceAAMP::GetFile( std::string remoteUrl, AampMediaType mediaTyp
 			progressCtx.dlStarted = true;
 			progressCtx.fragmentDurationMs = fragmentDurationMs;
 
-			int bufferedDuration = 0;
-			bool bufferRedStatus = false;
-			int currentBitrate;
-			bool IsMuxed=IsMuxedStream();
-			if (mediaType == eMEDIATYPE_VIDEO)
+			if ((mediaType == eMEDIATYPE_VIDEO) && (mAampLLDashServiceData.lowLatencyMode))
 			{
-				if(this->mAampLLDashServiceData.lowLatencyMode)
-				{
-					progressCtx.remoteUrl = remoteUrl;
-				}
-
-				MediaTrack* mediaTrack =  mpStreamAbstractionAAMP->GetMediaTrack(eTRACK_VIDEO);
-				if(mediaTrack){
-					bufferRedStatus = (mediaTrack->GetBufferStatus() == BUFFER_STATUS_RED);
-				}
-				currentBitrate  = ((int)mpStreamAbstractionAAMP->GetVideoBitrate())/1000;
-				bufferedDuration =  ((int)mediaTrack->GetBufferedDuration())*1000;
-				IsMuxed = IsMuxedStream();
-				mCMCDCollector->SetTrackData(mediaType,bufferRedStatus,bufferedDuration,currentBitrate,IsMuxed);
-			}
-			else if (mediaType == eMEDIATYPE_AUDIO)
-			{
-				MediaTrack* mediaTrack =  mpStreamAbstractionAAMP->GetMediaTrack(eTRACK_AUDIO);
-				if(mediaTrack){
-					bufferRedStatus = (mediaTrack->GetBufferStatus() == BUFFER_STATUS_RED);
-					bufferedDuration = ((int)mediaTrack->GetBufferedDuration())*1000;
-				}
-				currentBitrate  = ((int)mpStreamAbstractionAAMP->GetAudioBitrate())/1000;
-				mCMCDCollector->SetTrackData(mediaType,bufferRedStatus,bufferedDuration,currentBitrate,IsMuxed);
-
+				progressCtx.remoteUrl = remoteUrl;
 			}
 
-
+			SetCMCDTrackData(mediaType);
 
 			//Disable download stall detection checks for FOG playback done by JS PP
 			if(mediaType == eMEDIATYPE_MANIFEST || mediaType == eMEDIATYPE_PLAYLIST_VIDEO ||
@@ -3973,6 +3990,7 @@ bool PrivateInstanceAAMP::GetFile( std::string remoteUrl, AampMediaType mediaTyp
 			}
 			progressCtx.stallTimeout = GETCONFIGVALUE_PRIV(eAAMPConfig_CurlStallTimeout);
 
+			AAMPLOG_INFO("lowBWTimeout:%d, stallTimeout:%d", progressCtx.lowBWTimeout, progressCtx.stallTimeout);
 			// caller must pass either NULL or a string encoding range
 			// here we add sanity check to use null instead of empty string; this avoids undefined behavior
 			if( range && *range=='\0' ) range = NULL;
@@ -3994,7 +4012,7 @@ bool PrivateInstanceAAMP::GetFile( std::string remoteUrl, AampMediaType mediaTyp
 				for (std::vector<string>::iterator it=cmcdCustomHeader.begin(); it!=cmcdCustomHeader.end(); ++it)
 				{
 					// Confirm if all headers are coming right before adding it to curl
-                    			AAMPLOG_TRACE("CMCD Header:[%s]",(*it).c_str());
+					AAMPLOG_TRACE("CMCD Header:[%s]",(*it).c_str());
 					httpHeaders = curl_slist_append(httpHeaders, (*it).c_str());
 				}
 			}
@@ -4011,6 +4029,9 @@ bool PrivateInstanceAAMP::GetFile( std::string remoteUrl, AampMediaType mediaTyp
 				CURL_EASY_SETOPT_LIST(curl, CURLOPT_HTTPHEADER, httpHeaders);
 			}
 			long curlDownloadTimeoutMS = curlDLTimeout[curlInstance]; // curlDLTimeout is in msec
+			long long maxInitDownloadRetryUntil = maxInitDownloadTimeMS + NOW_STEADY_TS_MS;
+			AAMPLOG_INFO("[%s] steady ms %lld, maxInitDownloadRetryUntil %lld, maxInitDownloadTimeMS %d maxDownloadAttempt %d",
+				GetMediaTypeName(mediaType), (long long int)NOW_STEADY_TS_MS, maxInitDownloadRetryUntil, maxInitDownloadTimeMS, maxDownloadAttempt);
 
 			while(downloadAttempt < maxDownloadAttempt)
 			{
@@ -4179,49 +4200,74 @@ bool PrivateInstanceAAMP::GetFile( std::string remoteUrl, AampMediaType mediaTyp
 					//Log errors due to curl stall/start detection abort
 					if (AampLogManager::isLogworthyErrorCode(res) || progressCtx.abortReason != eCURL_ABORT_REASON_NONE)
 					{
-						std::string mEffectiveUrl;
-						mEffectiveUrl.assign(aamp_CurlEasyGetinfoString(curl, CURLINFO_EFFECTIVE_URL));
-						if(mEffectiveUrl.empty())
+						std::string effectiveUrl;
+						char *effectiveUrlPtr = aamp_CurlEasyGetinfoString(curl, CURLINFO_EFFECTIVE_URL);
+						if(effectiveUrlPtr)
 						{
-							mEffectiveUrl.assign(remoteUrl);
+							effectiveUrl.assign(effectiveUrlPtr);
 						}
-						AampLogManager::LogNetworkError (mEffectiveUrl.c_str(), // Effective URL could be different than remoteURL
+						else
+						{
+							effectiveUrl.assign(remoteUrl);
+						}
+						AampLogManager::LogNetworkError (effectiveUrl.c_str(), // Effective URL could be different than remoteURL
 						AAMPNetworkErrorCurl, (int)(progressCtx.abortReason == eCURL_ABORT_REASON_NONE ? res : CURLE_PARTIAL_FILE), mediaType);
 						print_headerResponse(context.allResponseHeaders, mediaType);
 					}
-
-					//Attempt retry for partial downloads, which have a higher chance to succeed
-					if((res == CURLE_COULDNT_CONNECT || res == CURLE_OPERATION_TIMEDOUT || (isDownloadStalled && (eCURL_ABORT_REASON_LOW_BANDWIDTH_TIMEDOUT != abortReason))) && downloadAttempt < maxDownloadAttempt)
+					if (res == CURLE_COULDNT_CONNECT || res == CURLE_OPERATION_TIMEDOUT || (isDownloadStalled && (eCURL_ABORT_REASON_LOW_BANDWIDTH_TIMEDOUT != abortReason)))
 					{
 						if(mpStreamAbstractionAAMP)
 						{
-							if( mediaType == eMEDIATYPE_MANIFEST ||
-							   mediaType == eMEDIATYPE_AUDIO ||
-							   mediaType == eMEDIATYPE_PLAYLIST_VIDEO ||
-							   mediaType == eMEDIATYPE_INIT_VIDEO ||
-							   mediaType == eMEDIATYPE_PLAYLIST_AUDIO ||
-							   mediaType == eMEDIATYPE_INIT_AUDIO ||
-							   mediaType == eMEDIATYPE_AUX_AUDIO || mediaType == eMEDIATYPE_INIT_AUX_AUDIO)
-							{ // always retry small, critical fragments on timeout
-								loopAgain = true;
-							}
-							else
+							switch (mediaType)
 							{
-								double bufferValue = mpStreamAbstractionAAMP->GetBufferedDuration();
-								// buffer is -1 when sesssion not created . buffer is 0 when session created but playlist not downloaded
-								if( bufferValue == -1.0 || bufferValue == 0 || bufferValue*1000 > (curlDownloadTimeoutMS + fragmentDurationMs))
+							case eMEDIATYPE_MANIFEST:
+							case eMEDIATYPE_AUDIO:
+							case eMEDIATYPE_PLAYLIST_VIDEO:
+							case eMEDIATYPE_PLAYLIST_AUDIO:
+							case eMEDIATYPE_AUX_AUDIO:
+								// always retry small, critical fragments on timeout
+								loopAgain = true;
+								break;
+
+							case eMEDIATYPE_INIT_VIDEO:
+							case eMEDIATYPE_INIT_AUDIO:
+							case eMEDIATYPE_INIT_SUBTITLE:
+							case eMEDIATYPE_INIT_AUX_AUDIO:
+							case eMEDIATYPE_INIT_IFRAME:
+								loopAgain = true;
+								if (downloadAttempt == maxDownloadAttempt)
 								{
-									// GetBuffer will return -1 if session is not created
+									double bufferDurationS = mpStreamAbstractionAAMP->GetBufferedDuration();
+									// Keep retrying init segments whilst there is enough buffer depth to last until curl times out
+									if (bufferDurationS * 1000 > curlDownloadTimeoutMS)
+									{
+										// Only retry again if its likely the segment is still available
+										if (((NOW_STEADY_TS_MS + curlDownloadTimeoutMS)  < maxInitDownloadRetryUntil) || (maxInitDownloadTimeMS == 0))
+										{
+											maxDownloadAttempt++;
+										}
+									}
+									AAMPLOG_INFO("Keep trying init request while enough buffer buffer %fs, curlDownloadTimeoutMS %ldms, maxInitDownloadTimeMS %d, steady ms %lld, maxInitDownloadRetryUntil %lld, maxDownloadAttempt %d",
+										bufferDurationS, curlDownloadTimeoutMS, maxInitDownloadTimeMS,
+										(long long int)NOW_STEADY_TS_MS, maxInitDownloadRetryUntil, maxDownloadAttempt);
+								}
+								break;
+
+							default:
+								double bufferDurationS = mpStreamAbstractionAAMP->GetBufferedDuration();
+								// buffer is -1 when sesssion not created. buffer is 0 when session created but playlist not downloaded
+								if (bufferDurationS == -1.0 || bufferDurationS == 0 || bufferDurationS * 1000 > (curlDownloadTimeoutMS + fragmentDurationMs))
+								{
 									// Check if buffer is available and more than timeout interval then only reattempt
 									// Not to retry download if there is no buffer left
 									loopAgain = true;
-									if(mediaType == eMEDIATYPE_VIDEO)
+									if (mediaType == eMEDIATYPE_VIDEO)
 									{
-										if(buffer->GetLen() )
+										if (buffer->GetLen())
 										{
-											long downloadbps = ((long)(buffer->GetLen() / downloadTimeMS)*8000);
-											long currentProfilebps	= mpStreamAbstractionAAMP->GetVideoBitrate();
-											if(currentProfilebps - downloadbps >  BITRATE_ALLOWED_VARIATION_BAND)
+											long downloadbps = ((long)(buffer->GetLen() / downloadTimeMS) * 8000);
+											long currentProfilebps = mpStreamAbstractionAAMP->GetVideoBitrate();
+											if (currentProfilebps - downloadbps > BITRATE_ALLOWED_VARIATION_BAND)
 											{
 												loopAgain = false;
 												AAMPLOG_WARN("Video retry disabled on timeout bps:%ld var:%d", (currentProfilebps - downloadbps), BITRATE_ALLOWED_VARIATION_BAND);
@@ -4230,9 +4276,10 @@ bool PrivateInstanceAAMP::GetFile( std::string remoteUrl, AampMediaType mediaTyp
 										curlDownloadTimeoutMS = mNetworkTimeoutMs;
 									}
 								}
+								break;
 							}
 						}
-						AAMPLOG_WARN("Download failed due to curl timeout or isDownloadStalled:%d Retrying:%d Attempt:%d", isDownloadStalled, loopAgain, downloadAttempt);
+						AAMPLOG_WARN("Download failed due to curl timeout or isDownloadStalled:%d Retrying:%d Attempt:%d", isDownloadStalled, loopAgain && (downloadAttempt < maxDownloadAttempt), downloadAttempt);
 					}
 
 					/*
@@ -4257,10 +4304,10 @@ bool PrivateInstanceAAMP::GetFile( std::string remoteUrl, AampMediaType mediaTyp
 				double connect, startTransfer, resolve, appConnect, preTransfer, redirect, dlSize;
 				long reqSize, downloadbps = 0;
 				AAMP_LogLevel reqEndLogLevel = eLOGLEVEL_INFO;
-                if(downloadTimeMS != 0 && buffer->GetLen() != 0)
-                {
-                    downloadbps = ((long)(buffer->GetLen() / downloadTimeMS)*8000);
-                }
+				if(downloadTimeMS != 0 && buffer->GetLen() != 0)
+				{
+					downloadbps = ((long)(buffer->GetLen() / downloadTimeMS)*8000);
+				}
 				total = aamp_CurlEasyGetinfoDouble(curl, CURLINFO_TOTAL_TIME);
 				connect = aamp_CurlEasyGetinfoDouble(curl, CURLINFO_CONNECT_TIME);
 				resolve = aamp_CurlEasyGetinfoDouble(curl, CURLINFO_NAMELOOKUP_TIME);
@@ -4760,7 +4807,7 @@ void PrivateInstanceAAMP::TeardownStream(bool newTune)
 			AAMPLOG_INFO("before CC Release - mTuneType:%d mbPlayEnabled:%d ", mTuneType, mbPlayEnabled);
 			if (mbPlayEnabled && mTuneType != eTUNETYPE_RETUNE)
 			{
-				AampCCManager::GetInstance()->Release(mCCId);
+				PlayerCCManager::GetInstance()->Release(mCCId);
 				mCCId = 0;
 			}
 			else
@@ -4939,52 +4986,52 @@ CURL * PrivateInstanceAAMP::GetCurlInstanceForURL(std::string &remoteUrl,unsigne
 
 static int aampApplyThreadPrioFromEnv(const char *env, int defaultPolicy, int defaultPriority)
 {
-    int ret = -1;
-    int priority = defaultPriority;
-    int policy = defaultPolicy;
-    struct sched_param param = {0};
-    /* get env settings from file for envName */
-    const char *envVal = getenv(env);
-    if (envVal)
-    {
-        size_t len= strlen(envVal);
-        if ( (len >= 3) && (envVal[1]==',') )
-        {
-            char c = envVal[0];
-            /* parse thread policy value */
-            switch(c)
-            {
-                case 'o':
-                case 'O':
-                    policy = SCHED_OTHER;
-                    break;
-                case 'f':
-                case 'F':
-                    policy = SCHED_FIFO;
-                    break;
-                case 'r':
-                case 'R':
-                    policy = SCHED_RR;
-                    break;
-            }
-            /* get thread priority value */
-            priority = atoi(envVal+2);
-        }
-    }
-    if((policy >= 0) && (policy <= 6))
-    {
-        param.sched_priority = priority;
-        ret = pthread_setschedparam(pthread_self(), policy, &param);
-    }
-    else
-    {
-        /* fallback thread priority setting in case of corruption */
-        priority = defaultPriority;
-        policy = defaultPolicy;
-        param.sched_priority = priority;
-        ret = pthread_setschedparam(pthread_self(), policy, &param);
-    }
-    return ret;
+	int ret = -1;
+	int priority = defaultPriority;
+	int policy = defaultPolicy;
+	struct sched_param param = {0};
+	/* get env settings from file for envName */
+	const char *envVal = getenv(env);
+	if (envVal)
+	{
+		size_t len= strlen(envVal);
+		if ( (len >= 3) && (envVal[1]==',') )
+		{
+			char c = envVal[0];
+			/* parse thread policy value */
+			switch(c)
+			{
+				case 'o':
+				case 'O':
+					policy = SCHED_OTHER;
+					break;
+				case 'f':
+				case 'F':
+					policy = SCHED_FIFO;
+					break;
+				case 'r':
+				case 'R':
+					policy = SCHED_RR;
+					break;
+			}
+			/* get thread priority value */
+			priority = atoi(envVal+2);
+		}
+	}
+	if((policy >= 0) && (policy <= 6))
+	{
+		param.sched_priority = priority;
+		ret = pthread_setschedparam(pthread_self(), policy, &param);
+	}
+	else
+	{
+		/* fallback thread priority setting in case of corruption */
+		priority = defaultPriority;
+		policy = defaultPolicy;
+		param.sched_priority = priority;
+		ret = pthread_setschedparam(pthread_self(), policy, &param);
+	}
+	return ret;
 }
 
 /**
@@ -4994,6 +5041,7 @@ static int aampApplyThreadPrioFromEnv(const char *env, int defaultPolicy, int de
 void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 {
 	bool newTune;
+
 	aampApplyThreadPrioFromEnv("AAMP_AV_PIPELINE_PRIORITY", SCHED_OTHER, 0);
 	for (int i = 0; i < AAMP_TRACK_COUNT; i++)
 	{
@@ -5046,6 +5094,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 	if (eTUNETYPE_LAST == tuneType)
 	{
 		tuneType = mTuneType;
+		AAMPLOG_INFO("Set tune type to last value %d", tuneType);
 	}
 	else
 	{
@@ -5053,6 +5102,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 	}
 
 	newTune = IsNewTune();
+	AAMPLOG_INFO("tuneType %d newTune %d", tuneType, newTune);
 
 	// Get position before pipeline is teared down
 	if (eTUNETYPE_RETUNE == tuneType)
@@ -5068,7 +5118,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 	}
 
 	TeardownStream(newTune|| (eTUNETYPE_RETUNE == tuneType));
-	if(GETCONFIGVALUE_PRIV(eAAMPConfig_PlatformType) == ePLATFORM_AMLOGIC)
+	if(SocUtils::ResetNewSegmentEvent())
 	{
 		// Send new SEGMENT event only on all trickplay and trickplay -> play, not on pause -> play / seek while paused
 		// this shouldn't impact seekplay or ADs
@@ -5103,9 +5153,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 		StoreLanguageList(std::set<std::string>());
 		mTunedEventPending = true;
 		mProfileCappedStatus = false;
-#ifdef USE_OPENCDM
 		pPlayerIarmRfcInterface->GetDisplayResolution(mDisplayWidth, mDisplayHeight);
-#endif
 		AAMPLOG_INFO ("Display Resolution width:%d height:%d", mDisplayWidth, mDisplayHeight);
 
 		mOrigManifestUrl.hostname = aamp_getHostFromURL(mManifestUrl);
@@ -5144,7 +5192,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 	{
 		playlistSeekPos = 0;
 		seek_pos_seconds = culledSeconds;
-		AAMPLOG_WARN("Updated seek_pos_seconds %f ", seek_pos_seconds);
+		AAMPLOG_MIL("Updated seek_pos_seconds %f ", seek_pos_seconds);
 	}
 
 	if (mMediaFormat == eMEDIAFORMAT_DASH)
@@ -5158,6 +5206,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 					std::bind(&PrivateInstanceAAMP::ID3MetadataHandler, this,
 						std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5)
 					);
+			AAMPLOG_MIL("New stream abstraction object created");
 			if (NULL == mCdaiObject)
 			{
 				mCdaiObject = new CDAIObjectMPD(this); // special version for DASH
@@ -5212,7 +5261,6 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 			mCdaiObject = new CDAIObject(this);    //Placeholder to reject the SetAlternateContents()
 		}
 	}
-#ifdef USE_CPP_THUNDER_PLUGIN_ACCESS
 	else if (mMediaFormat == eMEDIAFORMAT_RMF)
 	{
 		mpStreamAbstractionAAMP = new StreamAbstractionAAMP_RMF(this, playlistSeekPos, rate);
@@ -5221,7 +5269,6 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 			mCdaiObject = new CDAIObject(this);    //Placeholder to reject the SetAlternateContents()
 		}
 	}
-#endif //USE_CPP_THUNDER_PLUGIN_ACCESS
 	else if (mMediaFormat == eMEDIAFORMAT_COMPOSITE)
 	{
 		mpStreamAbstractionAAMP = StreamAbstractionAAMP_COMPOSITEIN::GetInstance(this, playlistSeekPos, rate);
@@ -5239,7 +5286,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 	}
 
 	mInitSuccess = true;
-	AAMPStatusType retVal;
+	AAMPStatusType retVal = eAAMPSTATUS_GENERIC_ERROR;
 	if(newTune && !IsLocalAAMPTsb() && GetTSBSessionManager())
 	{
 		// Set Local TSB flag after starting the streamabstraction
@@ -5247,8 +5294,8 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 		SetLocalAAMPTsb(true);
 	}
 	// Local AAMP TSB injection is true if Local AAMP TSB is enabled and TuneHelper() is called for
-	// any reason other than a new tune (set rate, seek...)
-	if (!newTune && IsLocalAAMPTsb())
+	// any reason other than a new tune or seek to live (set rate, seek...)
+	if (!newTune && IsLocalAAMPTsb() && (tuneType != eTUNETYPE_SEEKTOLIVE))
 	{
 		SetLocalAAMPTsbInjection(true);
 	}
@@ -5269,6 +5316,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 	}
 	else
 	{
+		AAMPLOG_WARN("Stream abstraction object is NULL");
 		retVal = eAAMPSTATUS_GENERIC_ERROR;
 	}
 
@@ -5383,7 +5431,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 		AAMP-CONFIG-2033_live
 		AAMP-CONFIG-2029_seekMidFragment
 		*/
-		AAMPLOG_WARN("Updated seek_pos_seconds %f culledSeconds/start %f culledOffset %f", seek_pos_seconds, culledSeconds, culledOffset);
+		AAMPLOG_MIL("Updated seek_pos_seconds %f culledSeconds/start %f culledOffset %f", seek_pos_seconds, culledSeconds, culledOffset);
 #endif
 		mpStreamAbstractionAAMP->GetStreamFormat(mVideoFormat, mAudioFormat, mAuxFormat, mSubtitleFormat);
 		AAMPLOG_INFO("TuneHelper : mVideoFormat %d, mAudioFormat %d mAuxFormat %d", mVideoFormat, mAudioFormat, mAuxFormat);
@@ -5432,6 +5480,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 			mFirstVideoFrameDisplayedEnabled = true;
 			mPauseOnFirstVideoFrameDisp = true;
 		}
+
 #ifndef AAMP_STOP_SINK_ON_SEEK
 		if (mMediaFormat == eMEDIAFORMAT_HLS)
 		{
@@ -5531,7 +5580,7 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 		if (newTune && IsLocalAAMPTsb() && !GetTSBSessionManager())
 		{
 			SetLocalAAMPTsb(false);
-			AAMPLOG_WARN("Disabling local TSB handling for this tune");
+			AAMPLOG_MIL("Disabling local TSB handling for this tune");
 		}
 
 		// TODO - X1-TSB : ES Change status needs to be checked
@@ -5595,11 +5644,11 @@ void PrivateInstanceAAMP::TuneHelper(TuneType tuneType, bool seekWhilePaused)
 		// if mCCId has non zero value means it is same instance and cc release was not callee then dont get id. if zero then call getid.
 		if(mCCId == 0 )
 		{
-			mCCId = AampCCManager::GetInstance()->GetId();
+			mCCId = PlayerCCManager::GetInstance()->GetId();
 		}
 		//restore CC if it was enabled for previous content.
 		if(mIsInbandCC)
-			AampCCManager::GetInstance()->RestoreCC();
+			PlayerCCManager::GetInstance()->RestoreCC();
 	}
 
 	if (newTune && !mIsFakeTune)
@@ -5780,39 +5829,16 @@ void PrivateInstanceAAMP::Tune(const char *mainManifestUrl,
 		mIscDVR = true;
 	}
 
-	if ((ContentType_LINEAR == mContentType) && (eMEDIAFORMAT_DASH == mMediaFormat))
+#ifdef ENABLE_PTS_RESTAMP
+	if (ContentType_LINEAR == mContentType)
 	{
-		if(mTSBSessionManager)
-		{
-			SAFE_DELETE(mTSBSessionManager);
-		}
-		if(ISCONFIGSET_PRIV(eAAMPConfig_LocalTSBEnabled))
-		{
-			if (ISCONFIGSET_PRIV(eAAMPConfig_EnablePTSReStamp))
-			{
-				mTSBSessionManager = new AampTSBSessionManager(this);
-				//TODO unique session id for each
-				if(mTSBSessionManager)
-				{
-					LoadLocalTSBConfig();
-					if (mTSBSessionManager->IsActive())
-					{
-						SetIsIframeExtractionEnabled(true);
-						AAMPLOG_INFO("TSB Session Manager created and Active!!");
-					}
-					if(mTSBStore)
-					{
-						AAMPLOG_INFO("Refreshing the TSB Store session!!");
-						mTSBStore->Flush();
-					}
-				}
-			}
-			else
-			{
-				AAMPLOG_WARN("Local TSB is not enabled due to PTS Restamp is disabled");
-			}
-		}
+		SETCONFIGVALUE_PRIV(AAMP_TUNE_SETTING, eAAMPConfig_EnablePTSReStamp, true);
 	}
+
+	AAMPLOG_MIL("ContentType(%d) EnablePTSReStamp(%d)", mContentType, GETCONFIGVALUE_PRIV(eAAMPConfig_EnablePTSReStamp));
+#endif
+
+	CreateTsbSessionManager();
 
 	mFogTSBEnabled = strcasestr(mainManifestUrl, AAMP_FOG_TSB_URL_KEYWORD) && ISCONFIGSET_PRIV(eAAMPConfig_Fog);
 
@@ -5843,22 +5869,12 @@ void PrivateInstanceAAMP::Tune(const char *mainManifestUrl,
 	//temporary hack for peacock
 	if (strcasestr(mAppName.c_str(), "peacock"))
 	{
-		// Enable PTS Restamping only for Peacock App on specific platform
-		switch( GetPlatformType() )
+		// Enable PTS Restamping only for Peacock App on BCOM
+		if(SocUtils::EnableLiveLatencyCorrection())
 		{
-		case ePLATFORM_BROADCOM:
-			SETCONFIGVALUE_PRIV(AAMP_DEFAULT_SETTING, eAAMPConfig_EnablePTSReStamp, true);
-			break;
-		case ePLATFORM_REALTEK:
-			SETCONFIGVALUE_PRIV(AAMP_DEFAULT_SETTING, eAAMPConfig_EnablePTSReStamp, false); // override app enablement
 			SETCONFIGVALUE_PRIV(AAMP_DEFAULT_SETTING, eAAMPConfig_EnableLiveLatencyCorrection, true);
-			break;
-		case ePLATFORM_AMLOGIC:
-			SETCONFIGVALUE_PRIV(AAMP_DEFAULT_SETTING, eAAMPConfig_EnablePTSReStamp, false); // override app enablement
-			break;
-		default:
-			break;
 		}
+		SETCONFIGVALUE_PRIV(AAMP_DEFAULT_SETTING, eAAMPConfig_EnablePTSReStamp, SocUtils::EnablePTSRestamp());
 	}
 
 	/* Reset counter in new tune */
@@ -5894,7 +5910,7 @@ void PrivateInstanceAAMP::Tune(const char *mainManifestUrl,
 	{
 		AampStreamSinkManager::GetInstance().CreateStreamSink( this,
 											   std::bind(&PrivateInstanceAAMP::ID3MetadataHandler, this,
-											   		     std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5));
+											   			 std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5));
 	}
 
 	if (autoPlay)
@@ -6017,14 +6033,6 @@ void PrivateInstanceAAMP::Tune(const char *mainManifestUrl,
 	mCurrentVideoTrackId = -1;
 	mCurrentDrm = nullptr;
 
-#ifdef ENABLE_PTS_RESTAMP
-	if (ContentType_LINEAR == mContentType)
-	{
-		SETCONFIGVALUE_PRIV(AAMP_TUNE_SETTING, eAAMPConfig_EnablePTSReStamp, true);
-	}
-
-	AAMPLOG_WARN("ContentType(%d) EnablePTSReStamp(%d)", mContentType, GETCONFIGVALUE_PRIV(eAAMPConfig_EnablePTSReStamp));
-#endif
 
 	// Enable the eAAMPConfig_EnableMediaProcessor if the PTS Restamp set for DASH.
 	if (ISCONFIGSET_PRIV(eAAMPConfig_EnablePTSReStamp) && (eMEDIAFORMAT_DASH == mMediaFormat))
@@ -6040,7 +6048,7 @@ void PrivateInstanceAAMP::Tune(const char *mainManifestUrl,
 	{
 		if (ISCONFIGSET_PRIV(eAAMPConfig_NativeCCRendering))
 		{
-			AampCCManager::GetInstance()->SetParentalControlStatus(false);
+			PlayerCCManager::GetInstance()->SetParentalControlStatus(false);
 		}
 	}
 
@@ -6647,7 +6655,7 @@ void PrivateInstanceAAMP::detach()
 		// Stop CC when pipeline is stopped
 		if (ISCONFIGSET_PRIV(eAAMPConfig_NativeCCRendering))
 		{
-			AampCCManager::GetInstance()->Release(mCCId);
+			PlayerCCManager::GetInstance()->Release(mCCId);
 			mCCId = 0;
 		}
 #ifdef USE_SECMANAGER
@@ -6787,7 +6795,7 @@ double PrivateInstanceAAMP::GetSeekBase(void)
 /**
  * @brief Get current drm
  */
-std::shared_ptr<AampDrmHelper> PrivateInstanceAAMP::GetCurrentDRM(void)
+DrmHelperPtr PrivateInstanceAAMP::GetCurrentDRM(void)
 {
 	return mCurrentDrm;
 }
@@ -7122,6 +7130,7 @@ void PrivateInstanceAAMP::DisableDownloads(void)
 {
 	{
 		std::lock_guard<std::recursive_mutex> guard(mLock);
+		AAMPLOG_MIL("Disable downloads");
 		mDownloadsEnabled = false;
 		mDownloadsDisabled.notify_all();
 	}
@@ -7154,6 +7163,7 @@ void PrivateInstanceAAMP::EnableDownloads()
 {
 	{
 		std::lock_guard<std::recursive_mutex> guard(mLock);
+		AAMPLOG_MIL("Enable downloads");
 		mDownloadsEnabled = true;
 	}
 	StreamSink *sink = AampStreamSinkManager::GetInstance().GetStreamSink(this);
@@ -7417,12 +7427,12 @@ bool PrivateInstanceAAMP::SendStreamCopy(AampMediaType mediaType, const void *pt
 /**
  * @brief  API to send audio/video stream into the sink.
  */
-void PrivateInstanceAAMP::SendStreamTransfer(AampMediaType mediaType, AampGrowableBuffer* buffer, double fpts, double fdts, double fDuration, bool initFragment, bool discontinuity)
+void PrivateInstanceAAMP::SendStreamTransfer(AampMediaType mediaType, AampGrowableBuffer* buffer, double fpts, double fdts, double fDuration, double fragmentPTSoffset, bool initFragment, bool discontinuity)
 {
 	StreamSink *sink = AampStreamSinkManager::GetInstance().GetStreamSink(this);
 	if (sink)
 	{
-		if( sink->SendTransfer(mediaType, buffer->GetPtr(), buffer->GetLen(), fpts, fdts, fDuration, initFragment, discontinuity) )
+		if( sink->SendTransfer(mediaType, buffer->GetPtr(), buffer->GetLen(), fpts, fdts, fDuration, fragmentPTSoffset, initFragment, discontinuity) )
 		{
 			buffer->Transfer();
 		}
@@ -7465,12 +7475,17 @@ bool PrivateInstanceAAMP::IsLiveStream()
 
 /**
  * @brief Stop playback and release resources.
- *
  */
-void PrivateInstanceAAMP::Stop()
+void PrivateInstanceAAMP::Stop( bool sendStateChangeEvent )
 {
-	// Clear all the player events in the queue and sets its state to RELEASED as everything is done
-	mEventManager->SetPlayerState(eSTATE_RELEASED);
+	StopPausePositionMonitoring("Stop() called");
+	AAMPPlayerState state = GetState();
+	if(!IsTuneCompleted())
+	{ // interrupted tune - handle as tune failure
+		TuneFail(true);
+	}
+	AAMPLOG_MIL("aamp_stop PlayerState=%d; position=%lld %s",state, GetPositionMilliseconds(), (mbPlayEnabled?STRFGPLAYER:STRBGPLAYER) );
+	SetState( eSTATE_STOPPING, sendStateChangeEvent );
 	mEventManager->FlushPendingEvents();
 	{
 		std::unique_lock<std::mutex> lock(gMutex);
@@ -7530,13 +7545,11 @@ void PrivateInstanceAAMP::Stop()
 	// Stopping the playback, release all DRM context
 	if (mpStreamAbstractionAAMP)
 	{
-#if defined(AAMP_MPD_DRM) || defined(AAMP_HLS_DRM)
 		if (mDRMSessionManager)
 		{
 			ReleaseDynamicDRMToUpdateWait();
 			mDRMSessionManager->setLicenseRequestAbort(true);
 		}
-#endif
 		mpStreamAbstractionAAMP->Stop(true);
 		if (HasSidecarData())
 		{ // has sidecar data
@@ -7617,9 +7630,6 @@ void PrivateInstanceAAMP::Stop()
 	mFirstFragmentTimeOffset = -1;
 	mProgressReportAvailabilityOffset = -1;
 	rate = 1;
-	// Set the state to eSTATE_IDLE
-	// directly setting state variable . Calling SetState will trigger event :(
-	mState = eSTATE_IDLE;
 
 	SetPauseOnStartPlayback(false);
 	mSeekOperationInProgress = false;
@@ -7650,26 +7660,18 @@ void PrivateInstanceAAMP::Stop()
 		pipeline_paused = false;
 	}
 
-#if defined(AAMP_MPD_DRM) || defined(AAMP_HLS_DRM)
 	if (mDRMSessionManager)
 	{
 		/** Reset the license fetcher only DRM handle is deleting **/
 		mDRMSessionManager->Stop();
 	}
-#endif
 
 	SAFE_DELETE(mCdaiObject);
 
-#if 0
-	/* Clear the session data*/
-	if(!mSessionToken.empty()){
-		mSessionToken.clear();
-	}
-#endif
 	if(mMPDDownloaderInstance != nullptr)
 	{
 		// delete the MPD Downloader Instance
-		AAMPLOG_INFO("Calling delete of Downloader instance ");
+		AAMPLOG_INFO("Calling delete of Downloader instance "); // used in l2test 1015
 		SAFE_DELETE(mMPDDownloaderInstance);
 	}
 
@@ -7683,6 +7685,13 @@ void PrivateInstanceAAMP::Stop()
 	EnableDownloads();
 
 	AampStreamSinkManager::GetInstance().DeactivatePlayer(this, true);
+	SetState( eSTATE_RELEASED, sendStateChangeEvent );
+
+	// Revert all custom specific setting, tune specific setting and stream specific setting , back to App/default setting
+	mConfig->RestoreConfiguration(AAMP_CUSTOM_DEV_CFG_SETTING);
+	mConfig->RestoreConfiguration(AAMP_TUNE_SETTING);
+	mConfig->RestoreConfiguration(AAMP_STREAM_SETTING);
+	mIsStream4K = false;
 }
 
 /**
@@ -7944,7 +7953,7 @@ void PrivateInstanceAAMP::InitializeCC(unsigned long decoderHandle)
 	}
 #endif
 
-        AampCCManager::GetInstance()->Init((void *)decoderHandle);
+		PlayerCCManager::GetInstance()->Init((void *)decoderHandle);
 
 	if (ISCONFIGSET_PRIV(eAAMPConfig_NativeCCRendering))
 	{
@@ -7953,7 +7962,7 @@ void PrivateInstanceAAMP::InitializeCC(unsigned long decoderHandle)
 		if (overrideCfg == 0)
 		{
 			AAMPLOG_WARN("PrivateInstanceAAMP: CC format override to 608 present, selecting 608CC");
-			AampCCManager::GetInstance()->SetTrack("CC1");
+			PlayerCCManager::GetInstance()->SetTrack("CC1");
 		}
 
 	}
@@ -8046,7 +8055,7 @@ void PrivateInstanceAAMP::ScheduleRetune(PlaybackErrorType errorType, AampMediaT
 		//  retune which does not restart as current position.
 		//  eMEDIAFORMAT_PROGRESSIVE is playback which is done completely by GStreamer and less involvement of AAMP.
 		// skipping retune for eMEDIAFORMAT_PROGRESSIVE content
-                //Adding log line useful for triage purposes
+		//Adding log line useful for triage purposes
 		if (eMEDIAFORMAT_PROGRESSIVE == mMediaFormat)
 		{
 			AAMPLOG_WARN("PrivateInstanceAAMP: Not processing reTune for eMEDIAFORMAT_PROGRESSIVE content ");
@@ -8066,7 +8075,7 @@ void PrivateInstanceAAMP::ScheduleRetune(PlaybackErrorType errorType, AampMediaT
 		// discontinuity flags are reset a bit earlier, additional checks added below to check if discontinuity processing in progress
 		std::unique_lock<std::recursive_mutex> lock(mLock);
 		if ((errorType != eGST_ERROR_PTS) &&
-				(IsDiscontinuityProcessPending() || mDiscontinuityTuneOperationId != 0 || mDiscontinuityTuneOperationInProgress))
+			(IsDiscontinuityProcessPending() || mDiscontinuityTuneOperationId != 0 || mDiscontinuityTuneOperationInProgress))
 		{
 			if (mDiscontinuityTuneOperationId != 0 || mDiscontinuityTuneOperationInProgress)
 			{
@@ -8228,37 +8237,38 @@ void PrivateInstanceAAMP::ScheduleRetune(PlaybackErrorType errorType, AampMediaT
 /**
  * @brief Set player state
  */
-void PrivateInstanceAAMP::SetState(AAMPPlayerState state)
+void PrivateInstanceAAMP::SetState(AAMPPlayerState state, bool generateEvent )
 {
-	//bool sentSync = true;
-
-	if (mState == state)
-	{ // noop
-		return;
-	}
-
-	if ( (state == eSTATE_PLAYING || state == eSTATE_BUFFERING || state == eSTATE_PAUSED)
-		&& mState == eSTATE_SEEKING && (mEventManager->IsEventListenerAvailable(AAMP_EVENT_SEEKED)))
+	if( mState != state )
 	{
-		SeekedEventPtr event = std::make_shared<SeekedEvent>(GetPositionMilliseconds(), GetSessionId());
-		mEventManager->SendEvent(event,AAMP_EVENT_SYNC_MODE);
-	}
-	{
-		std::lock_guard<std::recursive_mutex> guard(mLock);
-		mState = state;
-	}
-
-	mScheduler->SetState(mState);
-	if (mEventManager->IsEventListenerAvailable(AAMP_EVENT_STATE_CHANGED))
-	{
-		if (mState == eSTATE_PREPARING)
+		if( generateEvent )
 		{
-			StateChangedEventPtr eventData = std::make_shared<StateChangedEvent>(eSTATE_INITIALIZED, GetSessionId());
-			mEventManager->SendEvent(eventData,AAMP_EVENT_SYNC_MODE);
+			bool presentingVideo = (state == eSTATE_PLAYING || state == eSTATE_BUFFERING || state == eSTATE_PAUSED);
+			if( presentingVideo && mState == eSTATE_SEEKING && mEventManager->IsEventListenerAvailable(AAMP_EVENT_SEEKED) )
+			{
+				SeekedEventPtr event = std::make_shared<SeekedEvent>(GetPositionMilliseconds(), GetSessionId());
+				mEventManager->SendEvent(event,AAMP_EVENT_SYNC_MODE);
+			}
 		}
-
-		StateChangedEventPtr eventData = std::make_shared<StateChangedEvent>(mState, GetSessionId());
-		mEventManager->SendEvent(eventData,AAMP_EVENT_SYNC_MODE);
+		{
+			std::lock_guard<std::recursive_mutex> guard(mLock);
+			mState = state;
+		}
+		mScheduler->SetState(state);
+		if( generateEvent )
+		{
+			if( mEventManager->IsEventListenerAvailable(AAMP_EVENT_STATE_CHANGED) )
+			{
+				if( mState == eSTATE_PREPARING )
+				{ // belatedly generate eSTATE_INITIALIZED state changed event
+					// TODO: move outside this method?
+					StateChangedEventPtr eventData = std::make_shared<StateChangedEvent>(eSTATE_INITIALIZED, GetSessionId());
+					mEventManager->SendEvent(eventData,AAMP_EVENT_SYNC_MODE);
+				}
+				StateChangedEventPtr eventData = std::make_shared<StateChangedEvent>(mState, GetSessionId());
+				mEventManager->SendEvent(eventData,AAMP_EVENT_SYNC_MODE);
+			}
+		}
 	}
 }
 
@@ -9111,7 +9121,7 @@ void PrivateInstanceAAMP::SendMediaMetadataEvent(void)
 	GetPlayerVideoSize(width, height);
 
 	std::string drmType = "NONE";
-	std::shared_ptr<AampDrmHelper> helper = GetCurrentDRM();
+	DrmHelperPtr helper = GetCurrentDRM();
 	if (helper)
 	{
 		drmType = helper->friendlyName();
@@ -9218,7 +9228,7 @@ void PrivateInstanceAAMP::SendBlockedEvent(const std::string & reason, const std
 	{
 		if (ISCONFIGSET_PRIV(eAAMPConfig_NativeCCRendering))
 		{
-			AampCCManager::GetInstance()->SetParentalControlStatus(true);
+			PlayerCCManager::GetInstance()->SetParentalControlStatus(true);
 		}
 	}
 }
@@ -9325,6 +9335,7 @@ void PrivateInstanceAAMP::DeliverAdEvents(bool immediate, double position)
 		//If immediate is true, it is a failed case and deliver all events immediately
 		if(immediate)
 		{
+			AAMPLOG_MIL("PrivateInstanceAAMP:, [CDAI] Delivered AdEvent[%s] to JSPP. pos=%lfms", ADEVENT2STRING(evtType), position);
 			mEventManager->SendEvent(e,AAMP_EVENT_SYNC_MODE);
 		}
 		else
@@ -9349,13 +9360,13 @@ void PrivateInstanceAAMP::DeliverAdEvents(bool immediate, double position)
 			// Check if the event is ready to be delivered
 			if((position != -1) && (position < target))
 			{
-				AAMPLOG_TRACE( "Deferring transmission evtType=%d (immediate=%d) pos=%lf target=%lf", evtType, immediate, position, target);
+				AAMPLOG_TRACE( "Deferring transmission AdEvent[%s] pos=%lfms target=%lfms", ADEVENT2STRING(evtType), position, target);
 				break;
 			}
 
+			AAMPLOG_MIL("PrivateInstanceAAMP:, [CDAI] Delivered AdEvent[%s] to JSPP. pos=%lfms target=%lfms", ADEVENT2STRING(evtType), position, target);
 			mEventManager->SendEvent(e,AAMP_EVENT_ASYNC_MODE);
 		}
-		AAMPLOG_WARN("PrivateInstanceAAMP:, [CDAI] Delivered AdEvent[%s] to JSPP.", ADEVENT2STRING(evtType));
 		if(placementEvt && AAMP_EVENT_AD_PLACEMENT_START == evtType)
 		{
 			mAdProgressId       = placementEvt->getAdId();
@@ -9814,8 +9825,8 @@ void PrivateInstanceAAMP::PreCachePlaylistDownloadTask()
 		// May be Stop is called to release all resources .
 		// Before download , check the state
 		AAMPPlayerState state = GetState();
-		// Check for state not IDLE
-		if(state != eSTATE_RELEASED && state != eSTATE_IDLE && state != eSTATE_ERROR)
+		// Check for state not IDLE/ERROR/STOPPING
+		if(state != eSTATE_STOPPING && state != eSTATE_IDLE && state != eSTATE_ERROR)
 		{
 			CurlInit(eCURLINSTANCE_PLAYLISTPRECACHE, 1, GetNetworkProxy());
 			SetCurlTimeout(mPlaylistTimeoutMs, eCURLINSTANCE_PLAYLISTPRECACHE);
@@ -9860,14 +9871,14 @@ void PrivateInstanceAAMP::PreCachePlaylistDownloadTask()
 					if(state == eSTATE_SEEKING || state == eSTATE_PREPARED)
 					{
 						// wait for seek to complete
-						sleep(1);
+						usleep(1000000);
 					}
-					else if (state != eSTATE_RELEASED && state != eSTATE_IDLE && state != eSTATE_ERROR)
+					else if (state != eSTATE_STOPPING && state != eSTATE_IDLE && state != eSTATE_ERROR)
 					{
 						usleep(500000); // call sleep for other stats except seeking and prepared, otherwise this thread will run in highest priority until the state changes.
 					}
 				}
-			}while (idx < mPreCacheDnldList.size() && state != eSTATE_RELEASED && state != eSTATE_IDLE && state != eSTATE_ERROR);
+			}while (idx < mPreCacheDnldList.size() && state != eSTATE_STOPPING && state != eSTATE_IDLE && state != eSTATE_ERROR);
 			mPreCacheDnldList.clear();
 			CurlTerm(eCURLINSTANCE_PLAYLISTPRECACHE);
 		}
@@ -10196,7 +10207,9 @@ std::string PrivateInstanceAAMP::GetAvailableTextTracks(bool allTrack)
 
 		std::vector<TextTrackInfo> textTracksCopy;
 		std::copy_if(begin(trackInfo), end(trackInfo), back_inserter(textTracksCopy), [](const TextTrackInfo& e){return e.isCC;});
-		AampCCManager::GetInstance()->updateLastTextTracks(textTracksCopy);
+        std::vector<CCTrackInfo> updatedTextTracks;
+		UpdateCCTrackInfo(textTracksCopy,updatedTextTracks);
+        PlayerCCManager::GetInstance()->updateLastTextTracks(updatedTextTracks);
 		if (!trackInfo.empty())
 		{
 			//Convert to JSON format
@@ -10309,7 +10322,7 @@ std::string PrivateInstanceAAMP::GetAppName()
 /**
  * @brief DRM individualization callback
  */
-void PrivateInstanceAAMP::individualization(const std::string& payload)
+void PrivateInstanceAAMP::Individualization(const std::string& payload)
 {
 	DrmMessageEventPtr event = std::make_shared<DrmMessageEvent>(payload, GetSessionId());
 	SendEvent(event,AAMP_EVENT_ASYNC_MODE);
@@ -10592,9 +10605,9 @@ std::string PrivateInstanceAAMP::GetTextTrackInfo()
 	{
 		TextTrackInfo trackInfo;
 
-		if (AampCCManager::GetInstance()->GetStatus() && mIsInbandCC)
+		if (PlayerCCManager::GetInstance()->GetStatus() && mIsInbandCC)
 		{
-			std::string trackId = AampCCManager::GetInstance()->GetTrack();
+			std::string trackId = PlayerCCManager::GetInstance()->GetTrack();
 			if (!trackId.empty())
 			{
 				std::vector<TextTrackInfo> tracks = mpStreamAbstractionAAMP->GetAvailableTextTracks();
@@ -10767,7 +10780,7 @@ void PrivateInstanceAAMP::SetTextTrack(int trackId, char *data)
 					if (!track.instreamId.empty())
 					{
 						CCFormat format = eCLOSEDCAPTION_FORMAT_DEFAULT;
-						// AampCCManager expects the CC type, ie 608 or 708
+						// PlayerCCManager expects the CC type, ie 608 or 708
 						// For DASH, there is a possibility that instreamId is just an integer so we infer rendition
 						if (mMediaFormat == eMEDIAFORMAT_DASH && (std::isdigit(static_cast<unsigned char>(track.instreamId[0]))) && !track.rendition.empty())
 						{
@@ -10788,7 +10801,7 @@ void PrivateInstanceAAMP::SetTextTrack(int trackId, char *data)
 							format = (CCFormat)(overrideCfg & 1);
 							AAMPLOG_WARN("PrivateInstanceAAMP: CC format override present, override format to: %d", format);
 						}
-						AampCCManager::GetInstance()->SetTrack(track.instreamId, format);
+						PlayerCCManager::GetInstance()->SetTrack(track.instreamId, format);
 					}
 					else
 					{
@@ -10881,9 +10894,9 @@ int PrivateInstanceAAMP::GetTextTrack()
 {
 	int idx = -1;
 	AcquireStreamLock();
-	if (AampCCManager::GetInstance()->GetStatus() && mpStreamAbstractionAAMP)
+	if (PlayerCCManager::GetInstance()->GetStatus() && mpStreamAbstractionAAMP)
 	{
-		std::string trackId = AampCCManager::GetInstance()->GetTrack();
+		std::string trackId = PlayerCCManager::GetInstance()->GetTrack();
 		if (!trackId.empty())
 		{
 			std::vector<TextTrackInfo> tracks = mpStreamAbstractionAAMP->GetAvailableTextTracks();
@@ -10909,7 +10922,7 @@ int PrivateInstanceAAMP::GetTextTrack()
  */
 void PrivateInstanceAAMP::SetCCStatus(bool enabled)
 {
-	AampCCManager::GetInstance()->SetStatus(enabled);
+	PlayerCCManager::GetInstance()->SetStatus(enabled);
 	AcquireStreamLock();
 	subtitles_muted = !enabled;
 	if (mpStreamAbstractionAAMP)
@@ -10983,8 +10996,8 @@ void PrivateInstanceAAMP::SetTextStyle(const std::string &options)
 	else
 	{
 			// Try setting text style via CC Manager
-		AAMPLOG_WARN("Calling AampCCManager::SetTextStyle(%s)", options.c_str());
-		AampCCManager::GetInstance()->SetStyle(options);
+		AAMPLOG_WARN("Calling PlayerCCManager::SetTextStyle(%s)", options.c_str());
+		PlayerCCManager::GetInstance()->SetStyle(options);
 	}
 }
 
@@ -10999,7 +11012,7 @@ std::string PrivateInstanceAAMP::GetTextStyle()
 	{
 		// CCManager is a singleton potentially used by multiple players
 		// so should retrieve from CCManager.
-		textStyle = AampCCManager::GetInstance()->GetStyle();
+		textStyle = PlayerCCManager::GetInstance()->GetStyle();
 	}
 	return textStyle;
 }
@@ -11075,7 +11088,7 @@ bool PrivateInstanceAAMP::PipelineValid(AampMediaType track)
 void PrivateInstanceAAMP::SetStreamFormat(StreamOutputFormat videoFormat, StreamOutputFormat audioFormat, StreamOutputFormat auxFormat)
 {
 	bool reconfigure = false;
-	AAMPLOG_WARN("Got format - videoFormat %d and audioFormat %d", videoFormat, audioFormat);
+	AAMPLOG_MIL("Got format - videoFormat %d and audioFormat %d", videoFormat, audioFormat);
 
 	// 1. Modified Configure() not to recreate all playbins if there is a change in track's format.
 	// 2. For a demuxed scenario, this function will be called twice for each audio and video, so double the trouble.
@@ -11181,7 +11194,7 @@ void PrivateInstanceAAMP::DisableContentRestrictions(long grace, long time, bool
 		mpStreamAbstractionAAMP->DisableContentRestrictions(grace, time, eventChange);
 		if (ISCONFIGSET_PRIV(eAAMPConfig_NativeCCRendering))
 		{
-			AampCCManager::GetInstance()->SetParentalControlStatus(false);
+			PlayerCCManager::GetInstance()->SetParentalControlStatus(false);
 		}
 	}
 	mApplyContentRestriction = false;
@@ -11336,12 +11349,6 @@ void PrivateInstanceAAMP::SetPreferredLanguages(const char *languageList, const 
 	bool isRetuneNeeded = false;
 	bool accessibilityPresent = false;
 
-	// IsLocalAAMPTsb will be set once the playback of HiFi LLD stream starts and local TSB config is enabled
-	if (IsLocalAAMPTsb())
-	{
-		AAMPLOG_WARN("Local TSB playback is in progress!!. SetPreferredLanguages() will be ignored!!");
-		return;
-	}
 	try
 	{
 		jsObject = new AampJsonObject(languageList);
@@ -11465,13 +11472,13 @@ void PrivateInstanceAAMP::SetPreferredLanguages(const char *languageList, const 
 		}
 
 		std::string inputNameString;
-                if (jsObject->isString("name"))
-                {
-                        if (jsObject->get("name", inputNameString))
-                        {
-                                AAMPLOG_INFO("Preferred name string: %s", inputNameString.c_str());
-                        }
-                }
+		if (jsObject->isString("name"))
+		{
+			if (jsObject->get("name", inputNameString))
+			{
+				AAMPLOG_INFO("Preferred name string: %s", inputNameString.c_str());
+			}
+		}
 
 		/**< Release json object **/
 		SAFE_DELETE(jsObject);
@@ -11635,11 +11642,12 @@ void PrivateInstanceAAMP::SetPreferredLanguages(const char *languageList, const 
 		else
 		{
 			AAMPLOG_INFO("Discarding Retune set language(s) (%s) , rendition (%s) and accessibility (%s) since already set",
-			languageList?languageList:"", preferredRendition?preferredRendition:"", preferredType?preferredType:"");
+				languageList?languageList:"", preferredRendition?preferredRendition:"", preferredType?preferredType:"");
 		}
 	}
 
 	AAMPPlayerState state = GetState();
+	AAMPLOG_INFO("state %d, isRetuneNeeded %d", state, isRetuneNeeded);
 	if (state != eSTATE_IDLE && state != eSTATE_RELEASED && state != eSTATE_ERROR && isRetuneNeeded)
 	{ // active playback session; apply immediately
 		if (mpStreamAbstractionAAMP)
@@ -11807,25 +11815,25 @@ void PrivateInstanceAAMP::SetPreferredLanguages(const char *languageList, const 
 					// Empty preferred codec list.
 				}
 
-                                // Logic to check whether the given name is present in the available tracks,
-                                // if available, it should not match with current preferredNameString, then call tune to reflect the name change.
-                                // if not available, then avoid calling tune.
-                                if(!preferredNameString.empty())
-                                {
-                                        // CID:280504 - Using invalid iterator
-                                        for (auto &temp : trackInfo)
-                                        {
-                                                if ((temp.name == preferredNameString) && (temp.name != currentPrefName))
-                                                {
-                                                        namePresent = true;
-                                                        if (temp.isAvailable)
-                                                        {
-                                                                nameAvailabilityInManifest = true;
-                                                                break;
-                                                        }
-                                                }
-                                        }
-                                }
+				// Logic to check whether the given name is present in the available tracks,
+				// if available, it should not match with current preferredNameString, then call tune to reflect the name change.
+				// if not available, then avoid calling tune.
+				if (!preferredNameString.empty())
+				{
+					// CID:280504 - Using invalid iterator
+					for (auto &temp : trackInfo)
+					{
+						if ((temp.name == preferredNameString) && (temp.name != currentPrefName))
+						{
+							namePresent = true;
+							if (temp.isAvailable)
+							{
+								nameAvailabilityInManifest = true;
+								break;
+							}
+						}
+					}
+				}
 			}
 
 			bool clearPreference = false;
@@ -11861,6 +11869,11 @@ void PrivateInstanceAAMP::SetPreferredLanguages(const char *languageList, const 
 					else
 					{
 						seek_pos_seconds = GetPositionSeconds();
+						AAMPLOG_MIL("Retune to change the audio track at pos %fs", seek_pos_seconds);
+						if (IsLocalAAMPTsb())
+						{
+							mAampTsbLanguageChangeInProgress = true;
+						}
 						TeardownStream(false);
 						if(IsFogTSBSupported() &&
 								((languagePresent && !languageAvailabilityInManifest) ||
@@ -11871,7 +11884,33 @@ void PrivateInstanceAAMP::SetPreferredLanguages(const char *languageList, const 
 						{
 							ReloadTSB();
 						}
-						if(mDisableRateCorrection)
+
+						/* If AAMP TSB is enabled, flush the TSB before seeking to live */
+						if(IsLocalAAMPTsb())
+						{
+							if(mTSBSessionManager)
+							{
+								AAMPLOG_INFO("Recreate the TSB Session Manager");
+								CreateTsbSessionManager();
+								/* Check if we are on the live edge or in the TSB */
+								if(IsLocalAAMPTsbInjection())
+								{
+									AAMPLOG_INFO("Playing from TSB Buffer!");
+									SetLocalAAMPTsbInjection(false);
+									TuneHelper(eTUNETYPE_NEW_END);
+								}
+								else
+								{
+									AAMPLOG_INFO("Playing from the live edge!");
+									TuneHelper(eTUNETYPE_SEEKTOLIVE);
+								}
+							}
+							else
+							{
+								AAMPLOG_ERR("TSB Session Manager is NULL");
+							}
+						}
+						else if(mDisableRateCorrection)
 						{
 							TuneHelper(eTUNETYPE_SEEK);
 						}
@@ -12237,6 +12276,14 @@ void PrivateInstanceAAMP::SetPreferredTextLanguages(const char *param )
 				}
 				else
 				{
+					if((mMediaFormat == eMEDIAFORMAT_HLS) ||(mMediaFormat == eMEDIAFORMAT_HLS_MP4))
+					{
+						TextTrackInfo selectedTextTrack;
+						if(mpStreamAbstractionAAMP->SelectPreferredTextTrack(selectedTextTrack))
+						{
+							SetPreferredTextTrack(selectedTextTrack);
+						}
+					}
 					seek_pos_seconds = GetPositionSeconds();
 					TeardownStream(false);
 					if(IsFogTSBSupported() &&
@@ -12293,7 +12340,7 @@ void PrivateInstanceAAMP::SetPreferredTextLanguages(const char *param )
 								format = eCLOSEDCAPTION_FORMAT_708;
 							}
 						}
-						AampCCManager::GetInstance()->SetTrack(track.instreamId, format);
+						PlayerCCManager::GetInstance()->SetTrack(track.instreamId, format);
 					}
 				}
 
@@ -13169,7 +13216,48 @@ void PrivateInstanceAAMP::LoadLocalTSBConfig()
 	mTSBSessionManager->Init();
 }
 
-
+/**
+ * @brief Create a new TSB Session Manager
+ * The new session manager will be created only for DASH linear content.
+ * If one already exists it will be destroyed (wiping the content of the TSB) and a new one created.
+ */
+void PrivateInstanceAAMP::CreateTsbSessionManager()
+{
+	if ((ContentType_LINEAR == mContentType) && (eMEDIAFORMAT_DASH == mMediaFormat))
+	{
+		if(mTSBSessionManager)
+		{
+			AAMPLOG_INFO("Destroying TSB Session Manager %p", mTSBSessionManager);
+			SAFE_DELETE(mTSBSessionManager);
+		}
+		if(ISCONFIGSET_PRIV(eAAMPConfig_LocalTSBEnabled))
+		{
+			if (ISCONFIGSET_PRIV(eAAMPConfig_EnablePTSReStamp))
+			{
+				mTSBSessionManager = new AampTSBSessionManager(this);
+				//TODO unique session id for each
+				if(mTSBSessionManager)
+				{
+					LoadLocalTSBConfig();
+					if (mTSBSessionManager->IsActive())
+					{
+						SetIsIframeExtractionEnabled(true);
+						AAMPLOG_INFO("TSB Session Manager %p created and active", mTSBSessionManager);
+					}
+					if(mTSBStore)
+					{
+						AAMPLOG_INFO("Refreshing the TSB Store session");
+						mTSBStore->Flush();
+					}
+				}
+			}
+			else
+			{
+				AAMPLOG_WARN("Local TSB is not enabled due to PTS Restamp is disabled");
+			}
+		}
+	}
+}
 
 
 /**
@@ -13213,12 +13301,8 @@ void PrivateInstanceAAMP::UpdateMaxDRMSessions()
 	// drm sessions should be updated only when player is idle
 	if (mState == eSTATE_IDLE || mState == eSTATE_RELEASED)
 	{
-#if defined(AAMP_MPD_DRM) || defined(AAMP_HLS_DRM)
 		int maxSessions = GETCONFIGVALUE_PRIV(eAAMPConfig_MaxDASHDRMSessions);
 		mDRMSessionManager->UpdateMaxDRMSessions(maxSessions);
-#else
-		AAMPLOG_ERR("DRM is not supported");
-#endif
 	}
 	else
 	{
@@ -13537,15 +13621,6 @@ bool PrivateInstanceAAMP::isDecryptClearSamplesRequired()
 	// copy it to a secure buffer. However if Rialto is enabled there should be no copy in the aamp pipeline, as
 	// it will be done in the server pipeline
 	return !ISCONFIGSET_PRIV(eAAMPConfig_useRialtoSink);
-}
-
-/**
- * @brief To get platform type
- * @param[in] int
- */
-int PrivateInstanceAAMP::GetPlatformType()
-{
-	return GETCONFIGVALUE_PRIV(eAAMPConfig_PlatformType);
 }
 
 void PrivateInstanceAAMP::SetLLDashChunkMode(bool enable)

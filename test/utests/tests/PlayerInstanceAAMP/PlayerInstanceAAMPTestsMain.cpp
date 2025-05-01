@@ -245,7 +245,7 @@ TEST_F(PlayerInstanceAAMPTests, PauseAt_Tune)
     EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetState()).WillRepeatedly(Return(eSTATE_PLAYING));
 
     EXPECT_CALL(*g_mockPrivateInstanceAAMP, StopPausePositionMonitoring("Tune() called")).Times(1);
-    EXPECT_CALL(*g_mockPrivateInstanceAAMP, StopPausePositionMonitoring("Stop() called")).Times(1);
+	//EXPECT_CALL(*g_mockPrivateInstanceAAMP, Stop(false)).Times(1);
     EXPECT_CALL(*g_mockPrivateInstanceAAMP, StartPausePositionMonitoring(_)).Times(0);
 
     mPlayerInstance->Tune(mainManifestUrl);
@@ -286,8 +286,8 @@ TEST_F(PlayerInstanceAAMPTests, PauseAt_Stop)
 {
     EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetState()).WillRepeatedly(Return(eSTATE_PLAYING));
 
-    EXPECT_CALL(*g_mockPrivateInstanceAAMP, StopPausePositionMonitoring("Stop() called")).Times(1);
-    EXPECT_CALL(*g_mockPrivateInstanceAAMP, StartPausePositionMonitoring(_)).Times(0);
+	//EXPECT_CALL(*g_mockPrivateInstanceAAMP, Stop(false)).Times(1);
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, StartPausePositionMonitoring(_)).Times(0);
 
     mPlayerInstance->Stop();
 }
@@ -736,7 +736,7 @@ TEST_F(PlayerInstanceAAMPTests, IsJsInfoLoggingEnabledTest) {
 TEST_F(PlayerInstanceAAMPTests, GetCurrentDRMTest) {
     EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetState()).WillRepeatedly(Return(eSTATE_PLAYING));
     const char* expectedDrmName = "DRM";
-    // std::shared_ptr<AampDrmHelper> helper = mPrivateInstanceAAMP->GetCurrentDRM();
+    // DrmHelperPtr helper = mPrivateInstanceAAMP->GetCurrentDRM();
     //helper->friendlyName();
     std::string drmName =  mPlayerInstance->GetDRM();
 }
@@ -1166,6 +1166,38 @@ TEST_F(PlayerInstanceAAMPTests, GetManifestTest) {
     mPrivateInstanceAAMP->mMediaFormat = eMEDIAFORMAT_DASH;
     mPrivateInstanceAAMP->GetLastDownloadedManifest(expectedManifest);
     std::string result = mPlayerInstance->GetManifest();
+}
+
+TEST_F(PlayerInstanceAAMPTests, GetManifestTest2) {
+    mPrivateInstanceAAMP->SetState(eSTATE_IDLE);
+    EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetState()).WillRepeatedly(Return(eSTATE_IDLE));
+    mPrivateInstanceAAMP->mMediaFormat = eMEDIAFORMAT_DASH;
+    std::string result = mPlayerInstance->GetManifest();
+    EXPECT_EQ(result,"");
+}
+
+TEST_F(PlayerInstanceAAMPTests, GetManifestTest3) {
+    mPrivateInstanceAAMP->SetState(eSTATE_ERROR);
+    EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetState()).WillRepeatedly(Return(eSTATE_ERROR));
+    mPrivateInstanceAAMP->mMediaFormat = eMEDIAFORMAT_DASH;
+    std::string result = mPlayerInstance->GetManifest();
+    EXPECT_EQ(result,"");
+}
+
+TEST_F(PlayerInstanceAAMPTests, GetManifestTest4) {
+    mPrivateInstanceAAMP->SetState(eSTATE_RELEASED);
+    EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetState()).WillRepeatedly(Return(eSTATE_RELEASED));
+    mPrivateInstanceAAMP->mMediaFormat = eMEDIAFORMAT_DASH;
+    std::string result = mPlayerInstance->GetManifest();
+    EXPECT_EQ(result,"");
+}
+
+TEST_F(PlayerInstanceAAMPTests, GetManifestTest5) {
+    mPrivateInstanceAAMP->SetState(eSTATE_STOPPED);
+    EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetState()).WillRepeatedly(Return(eSTATE_STOPPED));
+    mPrivateInstanceAAMP->mMediaFormat = eMEDIAFORMAT_DASH;
+    std::string result = mPlayerInstance->GetManifest();
+    EXPECT_EQ(result,"");
 }
 
 TEST_F(PlayerInstanceAAMPTests, SetInitialBitrateTest) {

@@ -129,7 +129,7 @@ class AdFallbackTests : public ::testing::Test
 		static constexpr const char *TEST_AD_BASE_URL = "http://host/ad/";
 		static constexpr const char *TEST_AD_MANIFEST_URL = "http://host/ad/manifest.mpd";
 
-		std::shared_ptr<ManifestDownloadResponse> mResponse = std::make_shared<ManifestDownloadResponse>();
+		ManifestDownloadResponsePtr mResponse = MakeSharedManifestDownloadResponsePtr();
 
 		void SetUp()
 		{
@@ -141,7 +141,6 @@ class AdFallbackTests : public ::testing::Test
 			mPrivateInstanceAAMP = new PrivateInstanceAAMP(gpGlobalConfig);
 			mPrivateInstanceAAMP->mIsDefaultOffset = true;
 
-//			mLogObj->aampLoglevel = eLOGLEVEL_TRACE;		//To enable all levels of AAMP logging
 			mCdaiObj = new CDAIObjectMPD(mPrivateInstanceAAMP);
 
 			g_mockAampConfig = new NiceMock<MockAampConfig>();
@@ -196,7 +195,7 @@ class AdFallbackTests : public ::testing::Test
 
 	public:
 
-		void GetMPDFromManifest(std::shared_ptr<ManifestDownloadResponse> response)
+		void GetMPDFromManifest(ManifestDownloadResponsePtr response)
 		{
 			dash::mpd::MPD *mpd = nullptr;
 			std::string manifestStr = std::string(response->mMPDDownloadResponse->mDownloadData.begin(), response->mMPDDownloadResponse->mDownloadData.end());
@@ -222,15 +221,15 @@ class AdFallbackTests : public ::testing::Test
 			xmlFreeTextReader(reader);
 		}
 
-		std::shared_ptr<ManifestDownloadResponse> GetManifestForMPDDownloader()
+	ManifestDownloadResponsePtr GetManifestForMPDDownloader()
 		{
 			if (!mResponse->mMPDInstance)
 			{
-				std::shared_ptr<ManifestDownloadResponse> response = std::make_shared<ManifestDownloadResponse>();
+				ManifestDownloadResponsePtr response = MakeSharedManifestDownloadResponsePtr();
 				response->mMPDStatus = AAMPStatusType::eAAMPSTATUS_OK;
 				response->mMPDDownloadResponse->iHttpRetValue = 200;
 				response->mMPDDownloadResponse->sEffectiveUrl = std::string(TEST_MANIFEST_URL);
-				response->mMPDDownloadResponse->mDownloadData.assign((uint8_t *)mManifest, (uint8_t *)(mManifest + strlen(mManifest)));
+				response->mMPDDownloadResponse->mDownloadData.assign((uint8_t *)mManifest, (uint8_t *)&mManifest[strlen(mManifest)]);
 				GetMPDFromManifest(response);
 				mResponse = response;
 			}
@@ -281,12 +280,12 @@ class AdFallbackTests : public ::testing::Test
 			{
 				mAdManifest = manifest;
 				// remoteUrl, manifest, effectiveUrl
-				EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetFile (adManifestUrl, _, _, _, _, _, _, _, _, _, _, _, _))
+				EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetFile (adManifestUrl, _, _, _, _, _, _, _, _, _, _, _, _, _))
 					.WillOnce(WithArgs<0,2,3,4>(Invoke(this, &AdFallbackTests::GetManifest)));
 			}
 			else
 			{
-				EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetFile (adManifestUrl, _, _, _, _, _, _, _, _, _, _, _, _))
+				EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetFile (adManifestUrl, _, _, _, _, _, _, _, _, _, _, _, _, _))
 					.WillOnce(Return(true));
 			}
 		}

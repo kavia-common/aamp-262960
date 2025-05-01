@@ -23,7 +23,7 @@
 #include <unordered_map>
 #include <memory>
 
-#include "AampDRMutils.h"
+#include "DrmUtils.h"
 #include "AampConfig.h"
 #include "priv_aamp.h"
 #include "aampgstplayer.h"
@@ -70,11 +70,11 @@ void PrivateInstanceAAMP::SendDRMMetaData(DrmMetaDataEventPtr e)
 {
 }
 
-void PrivateInstanceAAMP::individualization(const std::string &payload)
+void PrivateInstanceAAMP::Individualization(const std::string &payload)
 {
 	if (g_mockPrivateInstanceAAMP != nullptr)
 	{
-		g_mockPrivateInstanceAAMP->individualization(payload);
+		g_mockPrivateInstanceAAMP->Individualization(payload);
 	}
 }
 
@@ -82,7 +82,7 @@ void PrivateInstanceAAMP::SendEvent(AAMPEventPtr eventData, AAMPEventMode eventM
 {
 }
 
-void PrivateInstanceAAMP::SetState(AAMPPlayerState state)
+void PrivateInstanceAAMP::SetState(AAMPPlayerState state, bool sendStateChangeEvent)
 {
 }
 
@@ -228,7 +228,7 @@ void PrivateInstanceAAMP::SendMediaMetadataEvent()
 {
 }
 
-void PrivateInstanceAAMP::Stop()
+void PrivateInstanceAAMP::Stop( bool sendStateChangedEvents )
 {
 }
 
@@ -362,7 +362,7 @@ void PrivateInstanceAAMP::RemoveEventListener(AAMPEventType eventType, EventList
 {
 }
 
-std::shared_ptr<AampDrmHelper> PrivateInstanceAAMP::GetCurrentDRM(void)
+DrmHelperPtr PrivateInstanceAAMP::GetCurrentDRM(void)
 {
 	return nullptr;
 }
@@ -1101,7 +1101,7 @@ void PrivateInstanceAAMP::LoadIDX(ProfilerBucketType bucketType, std::string fra
 	return;
 }
 
-void PrivateInstanceAAMP::LicenseRenewal(std::shared_ptr<AampDrmHelper> drmHelper, void *userData)
+void PrivateInstanceAAMP::LicenseRenewal(DrmHelperPtr drmHelper, void *userData)
 {
 }
 
@@ -1324,14 +1324,4 @@ void PrivateInstanceAAMP::updateManifest(const char *manifestData)
 {
 	if(NULL != manifestData)
 		mProvidedManifestFile = manifestData;
-}
-
-PlatformType AAMPGstPlayer::InferPlatformFromPluginScan()
-{
-	return ePLATFORM_DEFAULT;
-}
-
-int PrivateInstanceAAMP::GetPlatformType()
-{
-	return 0;
 }

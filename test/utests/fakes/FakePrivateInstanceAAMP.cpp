@@ -72,12 +72,8 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) :
 	mNetworkTimeoutMs(-1),
 	waitforplaystart(),
 	mMutexPlaystart(),
-#ifdef AAMP_HLS_DRM
 	drmParserMutex(),
-#endif
-#if defined(AAMP_MPD_DRM) || defined(AAMP_HLS_DRM)
 	mDRMSessionManager(NULL),
-#endif
 	mDrmInitData(),
 	mPreferredTextTrack(),
 	midFragmentSeekCache(false),
@@ -133,13 +129,19 @@ PrivateInstanceAAMP::PrivateInstanceAAMP(AampConfig *config) :
 	mBlacklistedProfiles(),
 	mId3MetadataCache{},
 	mMPDDownloaderInstance(new AampMPDDownloader()),
+	mMPDStichOption(OPT_1_FULL_MANIFEST_TUNE),mMPDStichRefreshUrl(""),
 	mDiscoCompleteLock(),
 	mWaitForDiscoToComplete(),
 	mIsPeriodChangeMarked(false),
 	mProgressReportAvailabilityOffset(-1),
 	mpStreamAbstractionAAMP(),
 	zoom_mode(VIDEO_ZOOM_NONE),
-	mLocalAAMPTsb(false)
+	mLocalAAMPTsb(false),
+	mVideoFormat(),
+	mAudioFormat(),
+	mPreviousAudioType(),
+	mAuxFormat(),
+	mCurlShared()
 {
 }
 
@@ -186,7 +188,7 @@ AAMPPlayerState PrivateInstanceAAMP::GetState()
 	return state;
 }
 
-void PrivateInstanceAAMP::SetState(AAMPPlayerState state)
+void PrivateInstanceAAMP::SetState(AAMPPlayerState state, bool generateEvent)
 {
 	if (g_mockPrivateInstanceAAMP != nullptr)
 	{
@@ -194,9 +196,10 @@ void PrivateInstanceAAMP::SetState(AAMPPlayerState state)
 	}
 }
 
-void PrivateInstanceAAMP::Stop()
+void PrivateInstanceAAMP::Stop( bool sendStateChangeEvents )
 {
 }
+
 void PrivateInstanceAAMP::SetAudioTrack(int)
 {
 
@@ -264,6 +267,10 @@ bool PrivateInstanceAAMP::IsLive()
 
 void PrivateInstanceAAMP::NotifyOnEnteringLive()
 {
+	if (g_mockPrivateInstanceAAMP != nullptr)
+	{
+		g_mockPrivateInstanceAAMP->NotifyOnEnteringLive();
+	}
 }
 
 bool PrivateInstanceAAMP::GetPauseOnFirstVideoFrameDisp(void)
@@ -370,7 +377,7 @@ void PrivateInstanceAAMP::RemoveEventListener(AAMPEventType eventType, EventList
 {
 }
 
-std::shared_ptr<AampDrmHelper> PrivateInstanceAAMP::GetCurrentDRM(void)
+DrmHelperPtr PrivateInstanceAAMP::GetCurrentDRM(void)
 {
 	return nullptr;
 }
@@ -557,7 +564,7 @@ std::string PrivateInstanceAAMP::GetPlaybackStats()
 	return result;
 }
 
-void PrivateInstanceAAMP::individualization(const std::string& payload)
+void PrivateInstanceAAMP::Individualization(const std::string& payload)
 {
 }
 
@@ -665,7 +672,7 @@ void PrivateInstanceAAMP::CurlInit(AampCurlInstance startIdx, unsigned int insta
 bool PrivateInstanceAAMP::GetFile(std::string remoteUrl, AampMediaType mediaType, AampGrowableBuffer *buffer, std::string& effectiveUrl,
                 int * http_error, double *downloadTime, const char *range, unsigned int curlInstance,
                 bool resetBuffer, BitsPerSecond *bitrate, int * fogError,
-                double fragmentDurationSeconds, ProfilerBucketType bucketType )
+                double fragmentDurationSeconds, ProfilerBucketType bucketType, int maxInitDownloadTimeMS)
 {
 	bool rv = true;
 
@@ -674,7 +681,7 @@ bool PrivateInstanceAAMP::GetFile(std::string remoteUrl, AampMediaType mediaType
 		rv = g_mockPrivateInstanceAAMP->GetFile(remoteUrl, mediaType, buffer, effectiveUrl,
 				 								http_error, downloadTime, range, curlInstance,
 												resetBuffer, bitrate, fogError,
-												fragmentDurationSeconds, bucketType);
+												fragmentDurationSeconds, bucketType, maxInitDownloadTimeMS);
 	}
 
 	return rv;
@@ -1058,11 +1065,11 @@ void PrivateInstanceAAMP::SendStalledErrorEvent()
 {
 }
 
-void PrivateInstanceAAMP::SendStreamTransfer(AampMediaType mediaType, AampGrowableBuffer* buffer, double fpts, double fdts, double fDuration, bool initFragment, bool discontinuity)
+void PrivateInstanceAAMP::SendStreamTransfer(AampMediaType mediaType, AampGrowableBuffer* buffer, double fpts, double fdts, double fDuration, double fragmentPTSoffset, bool initFragment, bool discontinuity)
 {
 	if (g_mockPrivateInstanceAAMP != nullptr)
 	{
-		return g_mockPrivateInstanceAAMP->SendStreamTransfer(mediaType, buffer, fpts, fdts, fDuration, initFragment, discontinuity);
+		return g_mockPrivateInstanceAAMP->SendStreamTransfer(mediaType, buffer, fpts, fdts, fDuration, fragmentPTSoffset, initFragment, discontinuity);
 	}
 }
 
@@ -1127,10 +1134,18 @@ void PrivateInstanceAAMP::UpdateVideoEndMetrics(double adjustedRate)
 
 void PrivateInstanceAAMP::SendAdReservationEvent(AAMPEventType type, const std::string &adBreakId, uint64_t position, uint64_t absolutePositionMs, bool immediate)
 {
+	if (g_mockPrivateInstanceAAMP != nullptr)
+	{
+		g_mockPrivateInstanceAAMP->SendAdReservationEvent(type, adBreakId, position, absolutePositionMs, immediate);
+	}
 }
 
 void PrivateInstanceAAMP::SendAdPlacementEvent(AAMPEventType type, const std::string &adId, uint32_t position, uint64_t absolutePositionMs, uint32_t adOffset, uint32_t adDuration, bool immediate, long error_code)
 {
+	if (g_mockPrivateInstanceAAMP != nullptr)
+	{
+		g_mockPrivateInstanceAAMP->SendAdPlacementEvent(type, adId, position, absolutePositionMs, adOffset, adDuration, immediate, error_code);
+	}
 }
 
 bool PrivateInstanceAAMP::IsLiveStream(void)
@@ -1193,7 +1208,7 @@ bool PrivateInstanceAAMP::IsAudioLanguageSupported (const char *checkLanguage)
 	return false;
 }
 
-void PrivateInstanceAAMP::LicenseRenewal(std::shared_ptr<AampDrmHelper> drmHelper,void* userData)
+void PrivateInstanceAAMP::LicenseRenewal(DrmHelperPtr drmHelper,void* userData)
 {
 }
 
@@ -1502,8 +1517,16 @@ void PrivateInstanceAAMP::IncreaseGSTBufferSize()
 
 AampTSBSessionManager *PrivateInstanceAAMP::GetTSBSessionManager()
 {
-    return NULL;
+	AampTSBSessionManager *aampTsbSessionManager = nullptr;
+
+	if (g_mockPrivateInstanceAAMP)
+	{
+		aampTsbSessionManager = g_mockPrivateInstanceAAMP->GetTSBSessionManager();
+	}
+
+	return aampTsbSessionManager;
 }
+
 std::string PrivateInstanceAAMP::GetLicenseReqProxy()
 {
 	return "";
@@ -1562,10 +1585,7 @@ bool PrivateInstanceAAMP::isDecryptClearSamplesRequired()
 	}
 	return bIsDecryptClearSamplesRequired;
 }
-int PrivateInstanceAAMP::GetPlatformType()
-{
-	return 0;
-}
+
 void PrivateInstanceAAMP::ResetTrickStartUTCTime()
 {
 }
@@ -1582,6 +1602,22 @@ const char* PrivateInstanceAAMP::getStringForPlaybackError(PlaybackErrorType err
 }
 
 unsigned char* PrivateInstanceAAMP::ReplaceKeyIDPsshData(const unsigned char *InputData, const size_t InputDataLength,  size_t & OutputDataLength) {
-	
+
 	return NULL;
+}
+
+void PrivateInstanceAAMP::SendBlockedEvent(const std::string & reason, const std::string currentLocator)
+{
+	
+}
+void PrivateInstanceAAMP::GetPlayerVideoSize(int &width, int &height)
+{
+}
+
+void PrivateInstanceAAMP::SendVTTCueDataAsEvent(VTTCue* cue)
+{
+}
+
+void PrivateInstanceAAMP::UpdateCCTrackInfo(const std::vector<TextTrackInfo>& textTracksCopy, std::vector<CCTrackInfo>& updatedTextTracks)
+{
 }

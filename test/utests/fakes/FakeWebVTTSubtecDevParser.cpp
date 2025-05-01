@@ -19,11 +19,11 @@
 
 #include "WebvttSubtecDevParser.hpp"
 
-WebVTTSubtecDevParser::WebVTTSubtecDevParser(PrivateInstanceAAMP *aamp, SubtitleMimeType type) : WebVTTParser(aamp, type), m_channel(nullptr)
+WebVTTSubtecDevParser::WebVTTSubtecDevParser(SubtitleMimeType type, int width, int height) : WebVTTParser(type, width, height), mSubtecInterface(nullptr)
 {
 }
 
-bool WebVTTSubtecDevParser::processData(char *buffer, size_t bufferLen, double position, double duration)
+bool WebVTTSubtecDevParser::processData(const char *buffer, size_t bufferLen, double position, double duration)
 {	
 	return true;
 }

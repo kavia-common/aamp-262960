@@ -2,7 +2,7 @@
 * If not stated otherwise in this file or this component's license file the
 * following copyright and licenses apply:
 *
-* Copyright 2022 RDK Management
+* Copyright 2025 RDK Management
 *
 * Licensed under the Apache License, Version 2.0 (the "License");
 * you may not use this file except in compliance with the License.
@@ -159,7 +159,7 @@ bool AampJsonObject::get(const std::string& name, std::string& value)
 {
 	if (g_mockAampJsonObject != nullptr)
 	{
-		return g_mockAampJsonObject->get(name, value);
+		return g_mockAampJsonObject->get_string(name, value);
 	}
 	return false;
 }
@@ -212,6 +212,10 @@ bool AampJsonObject::isArray(const std::string& name)
 
 bool AampJsonObject::isString(const std::string& name)
 {
+	if (g_mockAampJsonObject != nullptr)
+	{
+		return g_mockAampJsonObject->isString(name);
+	}
 	return false;
 }
 

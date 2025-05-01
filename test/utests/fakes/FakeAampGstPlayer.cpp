@@ -43,7 +43,7 @@ bool AAMPGstPlayer::SendCopy( AampMediaType mediaType, const void *ptr, size_t l
 	return true;
 }
 
-bool AAMPGstPlayer::SendTransfer(AampMediaType mediaType, void *ptr, size_t len, double fpts, double fdts, double fDuration, bool initFragment, bool discontinuity)
+bool AAMPGstPlayer::SendTransfer(AampMediaType mediaType, void *ptr, size_t len, double fpts, double fdts, double fDuration, double fragmentPTSoffset, bool initFragment, bool discontinuity)
 {
 	return true;
 }
@@ -257,17 +257,6 @@ void AAMPGstPlayer::SetPauseOnStartPlayback(bool enable)
 	{
 		g_mockAampGstPlayer->SetPauseOnStartPlayback(enable);
 	}
-}
-
-/*PlatformType AAMPGstPlayer::InitializeAAMPPlatformConfigs()
-{
-	return ePLATFORM_DEFAULT;
-}
-*/
-
-PlatformType AAMPGstPlayer::InferPlatformFromPluginScan()
-{
-        return ePLATFORM_DEFAULT;
 }
 
 void AAMPGstPlayer::NotifyInjectorToPause()

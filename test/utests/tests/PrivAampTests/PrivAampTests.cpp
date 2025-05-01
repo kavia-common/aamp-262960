@@ -31,6 +31,7 @@
 #include "MockPrivateInstanceAAMP.h"
 #include "main_aamp.h"
 #include "AampConfig.h"
+#include "AampTSBSessionManager.h"
 #include "MockAampConfig.h"
 #include "MockAampGstPlayer.h"
 #include "MockStreamAbstractionAAMP.h"
@@ -39,10 +40,20 @@
 #include "MockAampEventManager.h"
 #include "MockAampDRMSessionManager.h"
 #include "MockAampConfig.h"
+#include "MockCurl.h"
+#include "MockAampCurlStore.h"
+#include "MockAampJsonObject.h"
+#include "MockTSBSessionManager.h"
+#include "MockTSBStore.h"
+
 #include "fragmentcollector_mpd.h"
 
+using ::testing::DoAll;
+using ::testing::InvokeWithoutArgs;
 using ::testing::NiceMock;
 using ::testing::Return;
+using ::testing::ReturnRef;
+using ::testing::SetArgPointee;
 using ::testing::_;
 
 AampConfig *gpGlobalConfig{nullptr};
@@ -54,12 +65,14 @@ class PrivAampTests : public ::testing::Test
 	public:
 	PrivateInstanceAAMP *p_aamp{nullptr};
 	AampConfig *config{nullptr};
+	CURL *mCurlEasyHandle{nullptr};
+
 	protected:
 	void SetUp() override
 	{
-		AampLogManager::setLogLevel(eLOGLEVEL_TRACE);   // Enable all levels of AAMP logging
 		config=new AampConfig();
 		p_aamp = new PrivateInstanceAAMP(config);
+		mCurlEasyHandle = new int(1); // Valid ptr, though not used.
 		g_mockAampGstPlayer = new NiceMock<MockAAMPGstPlayer>(p_aamp);
 		g_mockAampStreamSinkManager = new NiceMock<MockAampStreamSinkManager>();
 		g_mockAampEventManager = new NiceMock<MockAampEventManager>();
@@ -67,10 +80,18 @@ class PrivAampTests : public ::testing::Test
 		g_mockAampConfig = new NiceMock<MockAampConfig>();
 		g_mockStreamAbstractionAAMP_MPD = new NiceMock<MockStreamAbstractionAAMP_MPD>(p_aamp, 0, 0);
 		g_mockStreamAbstractionAAMP = new NiceMock<MockStreamAbstractionAAMP>(p_aamp);
+		g_mockCurl = new NiceMock<MockCurl>();
+		g_mockAampCurlStore = new NiceMock<MockAampCurlStore>();
 	}
 
 	void TearDown() override
 	{
+		delete g_mockAampCurlStore;
+		g_mockAampCurlStore = nullptr;
+
+		delete g_mockCurl;
+		g_mockCurl = nullptr;
+
 		delete g_mockStreamAbstractionAAMP;
 		g_mockStreamAbstractionAAMP = nullptr;
 
@@ -92,6 +113,9 @@ class PrivAampTests : public ::testing::Test
 		delete g_mockAampGstPlayer;
 		g_mockAampGstPlayer = nullptr;
 
+		delete (int*)mCurlEasyHandle;
+		mCurlEasyHandle = nullptr;
+
 		delete p_aamp;
 		p_aamp = nullptr;
 
@@ -111,13 +135,42 @@ class PrivAampPrivTests : public ::testing::Test
 	{
 		config=new AampConfig();
 		aamp = new PrivateInstanceAAMP(config);
+		aamp->SetSessionId(session_id);
 		testp_aamp = new TestablePrivAamp(config);
 		g_mockAampConfig = new NiceMock<MockAampConfig>();
-		aamp->SetSessionId(session_id);
+		g_mockStreamAbstractionAAMP_MPD = new NiceMock<MockStreamAbstractionAAMP_MPD>(testp_aamp, 0, 0);
+		g_mockStreamAbstractionAAMP = new NiceMock<MockStreamAbstractionAAMP>(testp_aamp);
+		g_mockAampEventManager = new NiceMock<MockAampEventManager>();
+		g_mockAampStreamSinkManager = new NiceMock<MockAampStreamSinkManager>();
+		g_mockAampGstPlayer = new NiceMock<MockAAMPGstPlayer>(testp_aamp);
+		g_mockAampJsonObject = std::make_shared<NiceMock<MockAampJsonObject>>();
+		g_mockTSBSessionManager = new NiceMock<MockTSBSessionManager>(testp_aamp);
+		g_mockTSBStore = new NiceMock<MockTSBStore>();
 	}
 
 	void TearDown() override
 	{
+		delete g_mockTSBStore;
+		g_mockTSBStore = nullptr;
+
+		delete g_mockTSBSessionManager;
+		g_mockTSBSessionManager = nullptr;
+
+		g_mockAampJsonObject.reset();
+
+		delete g_mockAampGstPlayer;
+		g_mockAampGstPlayer = nullptr;
+
+		delete g_mockAampStreamSinkManager;
+		g_mockAampStreamSinkManager = nullptr;
+
+		delete g_mockAampEventManager;
+		g_mockAampEventManager = nullptr;
+
+		delete g_mockStreamAbstractionAAMP;
+		g_mockStreamAbstractionAAMP = nullptr;
+		delete g_mockStreamAbstractionAAMP_MPD;
+		g_mockStreamAbstractionAAMP_MPD = nullptr;
 
 		delete g_mockAampConfig;
 		g_mockAampConfig = nullptr;
@@ -132,7 +185,8 @@ class PrivAampPrivTests : public ::testing::Test
 		testp_aamp = nullptr;
 
 	}
-	   class TestablePrivAamp : public PrivateInstanceAAMP
+
+	class TestablePrivAamp : public PrivateInstanceAAMP
 	{
 public:
 	TestablePrivAamp(AampConfig *config):PrivateInstanceAAMP(config)
@@ -278,8 +332,19 @@ public:
 	{
 		return mCustomLicenseHeaders;
 	}
+	void SetTsbSessionManager()
+	{
+		AampTSBSessionManager *aampTsbSessionManager = new AampTSBSessionManager(this);
+		mTSBSessionManager = aampTsbSessionManager;
+	}
+	void SetTsbStore()
+	{
+		TSB::Store::Config config;
+		// This call creates the TSB Store if it doesn't exist.
+		(void)GetTSBStore(config, AampLogManager::aampLogger, TSB::LogLevel::TRACE);
+	}
 
-};
+	};
 	TestablePrivAamp *testp_aamp{nullptr};
 };
 TEST_F(PrivAampPrivTests,GetAvailableTracksTest_1)
@@ -290,6 +355,139 @@ TEST_F(PrivAampPrivTests,GetAvailableTracksTest_1)
 TEST_F(PrivAampPrivTests,NotifyEOSReachedTest_2)
 {
 	testp_aamp->CallNotifyEOSReached();
+}
+
+TEST_F(PrivAampPrivTests, NotifyEOSReachedFastForwardAampTsbTest)
+{
+	constexpr float kRate = 2.0;
+	testp_aamp->rate = kRate;
+	testp_aamp->mMediaFormat = eMEDIAFORMAT_DASH;
+	testp_aamp->InitStreamAbstraction();
+	testp_aamp->SetIsLive(true);
+	testp_aamp->SetTsbSessionManager();
+	testp_aamp->SetLocalAAMPTsb(true);
+
+	// NotifyEOSReached() calls IsEOSReached(). There is no implementation for that method in class
+	// StreamAbstractionAAMP_MPD, so the method from base class StreamAbstractionAAMP is called.
+	// The fake implementation is called, which calls the method in StreamAbstractionAAMP mock class.
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP, IsEOSReached()).WillOnce(Return(true));
+	// NotifyEOSReached() calls TuneHelper(), which calls StreamAbstractionAAMP_MPD::InitTsbReader().
+	// The fake implementation is called, which calls the method in StreamAbstractionAAMP_MPD mock class.
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP_MPD, InitTsbReader(_)).WillOnce(Return(eAAMPSTATUS_OK));
+	EXPECT_CALL(*g_mockAampEventManager, SendEvent(SpeedChanged(AAMP_NORMAL_PLAY_RATE), _)).Times(1);
+
+	testp_aamp->NotifyEOSReached();
+}
+
+/**
+ * @brief Change the language while playing live with AAMP TSB enabled.
+ */
+TEST_F(PrivAampPrivTests, SetPreferredLanguagesPlayingLiveAampTsbTest)
+{
+	std::vector<AudioTrackInfo> tracks;
+
+	tracks.push_back(AudioTrackInfo("idx0", "lang0", "rend0", "trackName0", "codec0", 0, "type0", false, "label0", "type0", true));
+	tracks.push_back(AudioTrackInfo("idx1", "lang1", "rend1", "trackName1", "codec1", 0, "type1", false, "label1", "type1", true));
+	testp_aamp->SetLocalAAMPTsb(true);
+	testp_aamp->SetTsbSessionManager();
+	testp_aamp->SetTsbStore();
+	testp_aamp->preferredLanguagesString = "lang0";
+	testp_aamp->preferredLanguagesList.clear();
+	testp_aamp->preferredLanguagesList.push_back("lang0");
+
+	testp_aamp->mpStreamAbstractionAAMP = g_mockStreamAbstractionAAMP;
+	testp_aamp->SetContentType("LINEAR_TV");
+	testp_aamp->mMediaFormat = eMEDIAFORMAT_DASH;
+	testp_aamp->SetState(eSTATE_PLAYING);
+
+	EXPECT_CALL(*g_mockAampJsonObject, isString(_)).WillRepeatedly(Return(true));
+	EXPECT_CALL(*g_mockAampJsonObject, get_string("languages", _)).WillOnce(DoAll(testing::SetArgReferee<1>("lang1"), Return(true)));
+	EXPECT_CALL(*g_mockAampJsonObject, get_string("rendition", _)).WillOnce(Return(false));
+	EXPECT_CALL(*g_mockAampJsonObject, get_string("codec", _)).WillOnce(Return(false));
+	EXPECT_CALL(*g_mockAampJsonObject, get_string("name", _)).WillOnce(Return(false));
+	EXPECT_CALL(*g_mockAampJsonObject, get_string("label", _)).WillOnce(Return(false));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(_)).WillRepeatedly(Return(false));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_LocalTSBEnabled)).WillRepeatedly(Return(true));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_EnablePTSReStamp)).WillRepeatedly(Return(true));
+
+	EXPECT_CALL(*g_mockAampStreamSinkManager, GetStreamSink(_)).WillRepeatedly(Return(g_mockAampGstPlayer));
+
+	/* Call SetPreferredLanguages() changing the preferred languages list.
+	 * There should be a retune.
+	 */
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP, GetAvailableAudioTracks(_))
+		.WillOnce(ReturnRef(tracks));
+	/* mpStreamAbstractionAAMP->Stop() is called from TeardownStream(). That function is
+	 * called twice, once directly from SetPreferredLanguages() and once from TuneHelper()
+	 */
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP, Stop(_)).Times(2);
+	EXPECT_CALL(*g_mockAampGstPlayer, Flush(_,_,_)).Times(1);
+	/* TSB Session Manager should be recreated and the TSB store flushed. */
+	EXPECT_CALL(*g_mockTSBSessionManager, Init()).Times(1);
+	EXPECT_CALL(*g_mockTSBStore, Flush()).Times(1);
+
+	testp_aamp->SetPreferredLanguages("lang1", NULL, NULL, NULL, NULL);
+
+	/* Verify the preferred languages list. */
+	EXPECT_STREQ(testp_aamp->preferredLanguagesString.c_str(), "lang1");
+	EXPECT_EQ(testp_aamp->preferredLanguagesList.size(), 1);
+	EXPECT_STREQ(testp_aamp->preferredLanguagesList.at(0).c_str(), "lang1");
+}
+
+/**
+ * @brief Change the language while playing from AAMP TSB.
+ */
+TEST_F(PrivAampPrivTests, SetPreferredLanguagesPlayingFromAampTsbTest)
+{
+	std::vector<AudioTrackInfo> tracks;
+
+	tracks.push_back(AudioTrackInfo("idx0", "lang0", "rend0", "trackName0", "codec0", 0, "type0", false, "label0", "type0", true));
+	tracks.push_back(AudioTrackInfo("idx1", "lang1", "rend1", "trackName1", "codec1", 0, "type1", false, "label1", "type1", true));
+	testp_aamp->SetLocalAAMPTsb(true);
+	/* Simulate playing from AAMP TSB by setting the injection flag to true */
+	testp_aamp->SetLocalAAMPTsbInjection(true);
+	testp_aamp->SetTsbSessionManager();
+	testp_aamp->SetTsbStore();
+	testp_aamp->preferredLanguagesString = "lang0";
+	testp_aamp->preferredLanguagesList.clear();
+	testp_aamp->preferredLanguagesList.push_back("lang0");
+
+	testp_aamp->mpStreamAbstractionAAMP = g_mockStreamAbstractionAAMP;
+	testp_aamp->SetContentType("LINEAR_TV");
+	testp_aamp->mMediaFormat = eMEDIAFORMAT_DASH;
+	testp_aamp->SetState(eSTATE_PLAYING);
+
+	EXPECT_CALL(*g_mockAampJsonObject, isString(_)).WillRepeatedly(Return(true));
+	EXPECT_CALL(*g_mockAampJsonObject, get_string("languages", _)).WillOnce(DoAll(testing::SetArgReferee<1>("lang1"), Return(true)));
+	EXPECT_CALL(*g_mockAampJsonObject, get_string("rendition", _)).WillOnce(Return(false));
+	EXPECT_CALL(*g_mockAampJsonObject, get_string("codec", _)).WillOnce(Return(false));
+	EXPECT_CALL(*g_mockAampJsonObject, get_string("name", _)).WillOnce(Return(false));
+	EXPECT_CALL(*g_mockAampJsonObject, get_string("label", _)).WillOnce(Return(false));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(_)).WillRepeatedly(Return(false));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_LocalTSBEnabled)).WillRepeatedly(Return(true));
+	EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_EnablePTSReStamp)).WillRepeatedly(Return(true));
+
+	EXPECT_CALL(*g_mockAampStreamSinkManager, GetStreamSink(_)).WillRepeatedly(Return(g_mockAampGstPlayer));
+
+	/* Call SetPreferredLanguages() changing the preferred languages list.
+	 * There should be a retune.
+	 */
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP, GetAvailableAudioTracks(_))
+		.WillOnce(ReturnRef(tracks));
+	/* mpStreamAbstractionAAMP->Stop() is called from TeardownStream(). That function is
+	 * called twice, once directly from SetPreferredLanguages() and once from TuneHelper()
+	 */
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP, Stop(_)).Times(2);
+	/* TSB Session Manager should be recreated and the TSB store flushed. */
+	EXPECT_CALL(*g_mockTSBSessionManager, Init()).Times(1);
+	EXPECT_CALL(*g_mockTSBStore, Flush()).Times(1);
+
+	testp_aamp->SetPreferredLanguages("lang1", NULL, NULL, NULL, NULL);
+
+	/* Verify the preferred languages list. */
+	EXPECT_STREQ(testp_aamp->preferredLanguagesString.c_str(), "lang1");
+	EXPECT_EQ(testp_aamp->preferredLanguagesList.size(), 1);
+	EXPECT_STREQ(testp_aamp->preferredLanguagesList.at(0).c_str(), "lang1");
 }
 
 TEST_F(PrivAampTests,IsAudioLanguageSupportedTest_12)
@@ -855,7 +1053,7 @@ TEST_F(PrivAampTests,SendErrorEventTest_1)
 
 TEST_F(PrivAampTests,LicenseRenewalTest)
 {
-	std::shared_ptr<AampDrmHelper> drmHelper;
+	DrmHelperPtr drmHelper;
 	p_aamp->LicenseRenewal(drmHelper,NULL);
 }
 
@@ -1033,18 +1231,34 @@ TEST_F(PrivAampTests,NotifyEOSReachedTest_1)
 	p_aamp->NotifyEOSReached();
 }
 
+TEST_F(PrivAampTests, NotifyEOSReachedFastForwardTest)
+{
+	constexpr float kRate = 2.0;
+	StreamAbstractionAAMP_MPD *streamAbstractionMpd = new StreamAbstractionAAMP_MPD(p_aamp, 0, kRate, nullptr);
+	p_aamp->rate = kRate;
+	p_aamp->mpStreamAbstractionAAMP = streamAbstractionMpd;
+	p_aamp->SetIsLive(true);
+	p_aamp->mMediaFormat = eMEDIAFORMAT_DASH;
+
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP, IsEOSReached()).WillOnce(Return(true));
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP_MPD, Init(_)).Times(1);
+	EXPECT_CALL(*g_mockAampEventManager, SendEvent(SpeedChanged(AAMP_NORMAL_PLAY_RATE), _)).Times(1);
+
+	p_aamp->NotifyEOSReached();
+}
+
 TEST_F(PrivAampTests,NotifyOnEnteringLiveTest1)
 {
-	bool flag = p_aamp->discardEnteringLiveEvt;
+	p_aamp->discardEnteringLiveEvt = false;
+	EXPECT_CALL(*g_mockAampEventManager, SendEvent(AnEventOfType(AAMP_EVENT_ENTERING_LIVE), _)).Times(1);
 	p_aamp->NotifyOnEnteringLive();
-
-	EXPECT_FALSE(flag);
 }
+
 TEST_F(PrivAampTests,NotifyOnEnteringLiveTest2)
 {
-	bool flag = p_aamp->discardEnteringLiveEvt = true;
+	p_aamp->discardEnteringLiveEvt = true;
+	EXPECT_CALL(*g_mockAampEventManager, SendEvent(_, _)).Times(0);
 	p_aamp->NotifyOnEnteringLive();
-	EXPECT_TRUE(flag);
 }
 
 TEST_F(PrivAampTests,AdditionalTuneFailLogEntriesTest)
@@ -1405,6 +1619,173 @@ TEST_F(PrivAampTests,GetFileTest_4)
 									&bitrate,&fogError,0.0));
 }
 
+class PrivAampInitMediaTypeTest : public PrivAampTests,
+								  public ::testing::WithParamInterface<AampMediaType> {
+};
+
+TEST_P(PrivAampInitMediaTypeTest, GetFileTest_RetryInitWhilstBufferDepthTest)
+{
+	std::string effectiveUrl;
+	int http_error;
+	AampGrowableBuffer gBuff("GrowableBuffer");
+	double downloadTime;
+	bool resetBuffer = true;
+	AampMediaType mType = GetParam(); // Get the current media type parameter
+	BitsPerSecond bitrate;
+	int fogError;
+	const int initFragmentRetryCount = 2;
+
+	p_aamp->mpStreamAbstractionAAMP = g_mockStreamAbstractionAAMP;
+	p_aamp->EnableDownloads();
+
+	p_aamp->curl[eCURLINSTANCE_MANIFEST_MAIN] = mCurlEasyHandle;
+	p_aamp->curlDLTimeout[eCURLINSTANCE_MANIFEST_MAIN] = 2000; // 2000ms timeout
+
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingInt>(_))).WillRepeatedly(Return(0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingFloat>(_))).WillRepeatedly(Return(0.0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingString>(_))).WillRepeatedly(Return(""));
+
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(eAAMPConfig_InitFragmentRetryCount))
+		.WillOnce(Return(initFragmentRetryCount));
+
+	EXPECT_CALL(*g_mockCurl, curl_easy_setopt_ptr( mCurlEasyHandle, _, _)).WillRepeatedly(Return(CURLE_OK));
+	EXPECT_CALL(*g_mockCurl, curl_easy_setopt_str( mCurlEasyHandle, _, _)).WillRepeatedly(Return(CURLE_OK));
+	EXPECT_CALL(*g_mockCurl, curl_easy_setopt_long( mCurlEasyHandle, _, _)).WillRepeatedly(Return(CURLE_OK));
+	EXPECT_CALL(*g_mockAampCurlStore, GetCurlResponseCode( mCurlEasyHandle )).Times(0);
+
+	EXPECT_CALL(*g_mockCurl, curl_easy_perform(mCurlEasyHandle))
+		.Times(initFragmentRetryCount + 5) // 1 + initFragmentRetryCount + getBufferedDuration calls with enough depth (4)
+		.WillRepeatedly(Return(CURLE_OPERATION_TIMEDOUT));
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP, GetBufferedDuration())
+		.WillOnce(Return(10.0))
+		.WillOnce(Return(8.0))
+		.WillOnce(Return(6.0))
+		.WillOnce(Return(4.0))
+		.WillOnce(Return(2.0))
+		.WillRepeatedly(Return(0.0));
+
+	EXPECT_FALSE(p_aamp->GetFile("remoteurl", mType, &gBuff, effectiveUrl, &http_error, &downloadTime, "0-150",
+								eCURLINSTANCE_MANIFEST_MAIN, resetBuffer, &bitrate, &fogError, 0.0));
+}
+
+// Instantiate the test case with all initialization media types
+INSTANTIATE_TEST_SUITE_P(
+	InitMediaTypes,
+	PrivAampInitMediaTypeTest,
+	::testing::Values(
+		eMEDIATYPE_INIT_VIDEO,
+		eMEDIATYPE_INIT_AUDIO,
+		eMEDIATYPE_INIT_AUX_AUDIO,
+		eMEDIATYPE_INIT_SUBTITLE,
+		eMEDIATYPE_INIT_IFRAME
+	),
+	[](const ::testing::TestParamInfo<AampMediaType>& info) {
+		switch (info.param) {
+			case eMEDIATYPE_INIT_VIDEO: return "InitVideo";
+			case eMEDIATYPE_INIT_AUDIO: return "InitAudio";
+			case eMEDIATYPE_INIT_AUX_AUDIO: return "InitAuxAudio";
+			case eMEDIATYPE_INIT_SUBTITLE: return "InitSubtitle";
+			default: return "Unknown";
+		}
+	}
+);
+
+TEST_F(PrivAampTests, GetFileTest_RetryInitWhilstBufferDepthTsbTest)
+{
+	std::string effectiveUrl;
+	int http_error;
+	AampGrowableBuffer gBuff("GrowableBuffer");
+	double downloadTime;
+	bool resetBuffer = true;
+	AampMediaType mType = eMEDIATYPE_INIT_VIDEO;
+	BitsPerSecond bitrate;
+	int fogError;
+
+	// expected_curl_calls = (maxInitTimeoutDuration - curlTimeout) / how long does each request take
+	// Each request sleeps for 100ms (requestSleep), but can take a little longer due to scheduling etc.
+	constexpr std::chrono::milliseconds requestSleep {100};
+	constexpr int initFragmentRetryCount = 2;
+	constexpr int curlTimeout = 200;
+	constexpr int maxInitTimeoutDuration = 600;
+	constexpr int expected_curl_calls = 4;
+
+	p_aamp->mpStreamAbstractionAAMP = g_mockStreamAbstractionAAMP;
+	p_aamp->EnableDownloads();
+
+	p_aamp->curl[eCURLINSTANCE_MANIFEST_MAIN] = mCurlEasyHandle;
+	p_aamp->curlDLTimeout[eCURLINSTANCE_MANIFEST_MAIN] = curlTimeout;
+
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingInt>(_))).WillRepeatedly(Return(0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingFloat>(_))).WillRepeatedly(Return(0.0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingString>(_))).WillRepeatedly(Return(""));
+
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(eAAMPConfig_InitFragmentRetryCount))
+		.WillOnce(Return(initFragmentRetryCount));
+
+	EXPECT_CALL(*g_mockCurl, curl_easy_setopt_ptr( mCurlEasyHandle, _, _)).WillRepeatedly(Return(CURLE_OK));
+	EXPECT_CALL(*g_mockCurl, curl_easy_setopt_str( mCurlEasyHandle, _, _)).WillRepeatedly(Return(CURLE_OK));
+	EXPECT_CALL(*g_mockCurl, curl_easy_setopt_long( mCurlEasyHandle, _, _)).WillRepeatedly(Return(CURLE_OK));
+	EXPECT_CALL(*g_mockAampCurlStore, GetCurlResponseCode( mCurlEasyHandle )).Times(0);
+
+	EXPECT_CALL(*g_mockCurl, curl_easy_perform(mCurlEasyHandle))
+		.Times(expected_curl_calls)
+		.WillRepeatedly(DoAll(InvokeWithoutArgs([requestSleep]()
+												{ std::this_thread::sleep_for(requestSleep); }),
+							  Return(CURLE_OPERATION_TIMEDOUT)));
+
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP, GetBufferedDuration())
+		.WillRepeatedly(Return(3000.0));
+
+	EXPECT_FALSE(p_aamp->GetFile("remoteurl", mType, &gBuff, effectiveUrl, &http_error, &downloadTime, "0-150",
+								 eCURLINSTANCE_MANIFEST_MAIN, resetBuffer, &bitrate, &fogError, 0.0, PROFILE_BUCKET_TYPE_COUNT,
+								 maxInitTimeoutDuration));
+}
+
+TEST_F(PrivAampTests,GetFileTest_RetryInitWhilstBufferDepthBeforeSuccessTest)
+{
+	std::string effectiveUrl;
+	int http_error;
+	AampGrowableBuffer gBuff("GrowableBuffer");
+	double downloadTime;
+	bool resetBuffer = true;
+	AampMediaType mType = eMEDIATYPE_INIT_SUBTITLE;
+	BitsPerSecond bitrate;
+	int fogError;
+	const int initFragmentRetryCount = 2;
+
+	p_aamp->mpStreamAbstractionAAMP = g_mockStreamAbstractionAAMP;
+	p_aamp->EnableDownloads();
+
+	p_aamp->curl[eCURLINSTANCE_MANIFEST_MAIN] = mCurlEasyHandle;
+	p_aamp->curlDLTimeout[eCURLINSTANCE_MANIFEST_MAIN] = 2000; // 2000ms timeout
+
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingInt>(_))).WillRepeatedly(Return(0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingFloat>(_))).WillRepeatedly(Return(0.0));
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(testing::Matcher<AAMPConfigSettingString>(_))).WillRepeatedly(Return(""));
+
+	EXPECT_CALL(*g_mockAampConfig, GetConfigValue(eAAMPConfig_InitFragmentRetryCount))
+		.WillOnce(Return(initFragmentRetryCount));
+
+	EXPECT_CALL(*g_mockCurl, curl_easy_setopt_ptr( mCurlEasyHandle, _, _)).WillRepeatedly(Return(CURLE_OK));
+	EXPECT_CALL(*g_mockCurl, curl_easy_setopt_str( mCurlEasyHandle, _, _)).WillRepeatedly(Return(CURLE_OK));
+	EXPECT_CALL(*g_mockCurl, curl_easy_setopt_long( mCurlEasyHandle, _, _)).WillRepeatedly(Return(CURLE_OK));
+	EXPECT_CALL(*g_mockAampCurlStore, GetCurlResponseCode( mCurlEasyHandle )).WillOnce(Return(200));
+
+	EXPECT_CALL(*g_mockCurl, curl_easy_perform(mCurlEasyHandle))
+		.Times(initFragmentRetryCount + 3)
+		.WillOnce(Return(CURLE_OPERATION_TIMEDOUT))
+		.WillOnce(Return(CURLE_OPERATION_TIMEDOUT))
+		.WillOnce(Return(CURLE_OPERATION_TIMEDOUT))
+		.WillOnce(Return(CURLE_OPERATION_TIMEDOUT))
+		.WillOnce(Return(CURLE_OK));
+	EXPECT_CALL(*g_mockStreamAbstractionAAMP, GetBufferedDuration())
+		.WillOnce(Return(10.0))
+		.WillOnce(Return(8.0));
+
+	EXPECT_TRUE(p_aamp->GetFile("remoteurl", mType, &gBuff, effectiveUrl, &http_error, &downloadTime, "0-150",
+								eCURLINSTANCE_MANIFEST_MAIN, resetBuffer, &bitrate, &fogError, 0.0));
+}
+
 TEST_F(PrivAampTests,GetOnVideoEndSessionStatDataTest)
 {
 	std::string stringData= "sampleStringdata";
@@ -1433,7 +1814,7 @@ TEST_F(PrivAampTests,TeardownStreamTest_1)
 TEST_F(PrivAampTests,TeardownStreamTest_2)
 {
 	EXPECT_EQ(0,p_aamp->rate);
-	p_aamp->Stop();
+	p_aamp->Stop(false);
 	EXPECT_EQ(1,p_aamp->rate);
 	bool flag = p_aamp->IsDiscontinuityProcessPending();
 	EXPECT_FALSE(flag);
@@ -1685,7 +2066,7 @@ TEST_F(PrivAampTests,GetSeekBaseTest)
 
 TEST_F(PrivAampTests,GetCurrentDRMTest)
 {
-	std::shared_ptr<AampDrmHelper> var = p_aamp->GetCurrentDRM();
+	DrmHelperPtr var = p_aamp->GetCurrentDRM();
 }
 
 TEST_F(PrivAampTests,GetThumbnailTracksTest)
@@ -1972,13 +2353,22 @@ TEST_F(PrivAampTests,IsAudioPlayContextCreationSkippedTest)
 
 TEST_F(PrivAampTests,stopTest)
 {
-	p_aamp->Stop();
+	constexpr long long POS = 1234;
+	p_aamp->StartPausePositionMonitoring(POS);
+	EXPECT_EQ(POS, p_aamp->mPausePositionMilliseconds);
+	EXPECT_TRUE(p_aamp->mPausePositionMonitoringThreadStarted);
+
+	p_aamp->Stop(false);
 	EXPECT_FALSE(p_aamp->mAutoResumeTaskPending);
+
+	// StopPausePositionMonitoring() should have been called
+	EXPECT_EQ(-1, p_aamp->mPausePositionMilliseconds);
+	EXPECT_FALSE(p_aamp->mPausePositionMonitoringThreadStarted);
 }
 
 TEST_F(PrivAampTests,stopTest_1)
 {
-	p_aamp->Stop();
+	p_aamp->Stop(false);
 	EXPECT_FALSE(p_aamp->mAutoResumeTaskPending);
 	EXPECT_FALSE(p_aamp->IsFogTSBSupported());
 }
@@ -2479,7 +2869,7 @@ TEST_F(PrivAampTests,SendAdPlacementEventTest)
 	uint32_t adOffset = 5678;
 	uint32_t adDuration = 0;
 	long error_code = 0;
-	
+
 	p_aamp->SendAdPlacementEvent(AAMP_EVENT_AD_PLACEMENT_START,"adStringid", position, absolutePositionMs, adOffset, adDuration, true, error_code);
 	p_aamp->SendAdPlacementEvent(AAMP_EVENT_AD_PLACEMENT_START,"adStringid", position, absolutePositionMs, adOffset, adDuration, false, error_code);
 	p_aamp->SendAdPlacementEvent(AAMP_EVENT_AD_PLACEMENT_ERROR,"adStringid", position,  absolutePositionMs, adOffset, adDuration, true, error_code);
@@ -2646,7 +3036,7 @@ TEST_F(PrivAampTests,SetAppNameTest)
 
 TEST_F(PrivAampTests,individualizationTest)
 {
-	p_aamp->individualization("sampleAppName");
+	p_aamp->Individualization("sampleAppName");
 }
 
 TEST_F(PrivAampTests,GetInitialBufferDurationTest)
@@ -3662,8 +4052,9 @@ TEST_F(PrivAampTests,stopTest_11)
 {
 	p_aamp->mFogTSBEnabled = true;
 	p_aamp->IsFogTSBSupported();
-	p_aamp->Stop();
+	p_aamp->Stop(false);
 }
+
 TEST_F(PrivAampTests,GetLastDownloadedManifestTest1)
 {
 	std::string manifest;
@@ -3702,55 +4093,55 @@ TEST_F(PrivAampTests,isDecryptClearSamplesRequired)
 TEST_F(PrivAampTests,AccessibilityParsing)
 {
 	Accessibility accessibilityItem;
-	
+
 	// numeric value
 	accessibilityItem = Accessibility("schemeId","1234");
 	EXPECT_EQ(1234,accessibilityItem.getIntValue());
 	EXPECT_STREQ(accessibilityItem.getTypeName(),"int_value");
 	EXPECT_STREQ( accessibilityItem.print().c_str(), "{ scheme:schemeId, int_value:1234 }" );
-	
+
 	// equality operators
 	EXPECT_TRUE( Accessibility("schemeId","2345") != accessibilityItem );
 	EXPECT_TRUE( Accessibility("schemeId","1234") == accessibilityItem );
-	
+
 	// setAccessibilityData( int )
 	accessibilityItem.setAccessibilityData("altSchemeId1",5);
 	EXPECT_STREQ("altSchemeId1",accessibilityItem.getSchemeId().c_str() );
 	EXPECT_EQ(5,accessibilityItem.getIntValue());
-	
+
 	// setAccessibilityData( string )
 	accessibilityItem.setAccessibilityData("altSchemeId2","x");
 	EXPECT_STREQ("altSchemeId2",accessibilityItem.getSchemeId().c_str() );
 	EXPECT_EQ(-1,accessibilityItem.getIntValue());
 	EXPECT_STREQ("x",accessibilityItem.getStrValue().c_str());
-	
+
 	// string value
 	accessibilityItem = Accessibility("schemeId","Foo");
 	EXPECT_EQ(-1,accessibilityItem.getIntValue());
 	EXPECT_STREQ(accessibilityItem.getTypeName(),"string_value");
 	EXPECT_STREQ( accessibilityItem.print().c_str(), "{ scheme:schemeId, string_value:Foo }" );
-	
+
 	//Exception cases:
 	accessibilityItem = Accessibility("schemeId","12340000000000000000000000000000");
 	EXPECT_EQ(-1,accessibilityItem.getIntValue());
-	
+
 	// empty string
 	accessibilityItem = Accessibility("schemeId","");
 	EXPECT_EQ(-1,accessibilityItem.getIntValue());
 	EXPECT_STREQ(accessibilityItem.getStrValue().c_str(),"");
 	EXPECT_STREQ(accessibilityItem.getTypeName(),"string_value");
-	
+
 	accessibilityItem = Accessibility("schemeId","123q4");
 	EXPECT_EQ(-1,accessibilityItem.getIntValue());
 	EXPECT_STREQ(accessibilityItem.getStrValue().c_str(),"123q4");
 	EXPECT_STREQ(accessibilityItem.getTypeName(),"string_value");
-	
+
 	// starts with non-numeric character, should be considered as string
 	accessibilityItem = Accessibility("schemeId","q2341");
 	EXPECT_EQ(-1,accessibilityItem.getIntValue());
 	EXPECT_STREQ(accessibilityItem.getStrValue().c_str(),"q2341");
 	EXPECT_STREQ(accessibilityItem.getTypeName(),"string_value");
-	
+
 	//negative value should not be considered
 	accessibilityItem = Accessibility("schemeId","-1234");
 	EXPECT_EQ(-1,accessibilityItem.getIntValue());
@@ -3828,7 +4219,7 @@ TEST_F(PrivAampTests, TuneHelperWithAampTsb)
 	EXPECT_FALSE(p_aamp->mpStreamAbstractionAAMP->trickplayMode);
 	// Verify that the StreamAbstraction seek position is updated to the expected value
 	EXPECT_CALL(*g_mockStreamAbstractionAAMP_MPD, SeekPosUpdate(SEEK_POS)).Times(2);
-	/* We only expect SetVideoPlaybackRate() to be called when not in LLD mode, so only one of the TuneHelper() calls 
+	/* We only expect SetVideoPlaybackRate() to be called when not in LLD mode, so only one of the TuneHelper() calls
 	   will trigger the call*/
 	EXPECT_CALL(*g_mockStreamAbstractionAAMP, SetVideoPlaybackRate(AAMP_RATE_PAUSE)).Times(1);
 	p_aamp->TuneHelper(eTUNETYPE_SEEK);

@@ -18,7 +18,7 @@
 */
 #include "WebVttSubtecParser.hpp"
 
-WebVTTSubtecParser::WebVTTSubtecParser(PrivateInstanceAAMP *aamp, SubtitleMimeType type) : SubtitleParser(aamp, type), m_channel(nullptr)
+WebVTTSubtecParser::WebVTTSubtecParser(SubtitleMimeType type, int width, int height) : SubtitleParser(type, width, height), m_channel(nullptr)
 {
 }
 
@@ -35,7 +35,7 @@ bool WebVTTSubtecParser::init(double startPosSeconds, unsigned long long basePTS
 	return true;
 }
 
-bool WebVTTSubtecParser::processData(char* buffer, size_t bufferLen, double position, double duration)
+bool WebVTTSubtecParser::processData(const char* buffer, size_t bufferLen, double position, double duration)
 {
 	return true;
 }

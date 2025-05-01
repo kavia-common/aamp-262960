@@ -65,8 +65,6 @@ protected:
 		}
 
 		mPrivateInstanceAAMP = new PrivateInstanceAAMP(gpGlobalConfig);
-		AampLogManager::setLogLevel(eLOGLEVEL_TRACE);
-		AampLogManager::lockLogLevel(true);
 		mDataMgr = std::make_shared<AampTsbDataManager>();
 		mTestableTsbReader = new TestableAampTsbReader(mPrivateInstanceAAMP, mDataMgr, eMEDIATYPE_VIDEO, "testSessionId");
 
@@ -123,18 +121,18 @@ TEST_F(FunctionalTests, TsbFragmentData_Constructor)
 	// Mock valid fragment data
 	std::string url = "http://example.com";
 	AampMediaType media = eMEDIATYPE_VIDEO;
-	double position = 1000.0;
-	double duration = 5.0;
-	double pts = 0.0;
+	AampTime position = 1000.0;
+	AampTime duration = 5.0;
+	AampTime pts = 0.0;
 	bool discont = false;
 	std::string periodId = "testPeriodId";
 	StreamInfo streamInfo;
 	int profileIdx = 0;
 	uint32_t timeScale = 240000;
-	double PTSOffsetSec = 123.4;
+	AampTime PTSOffsetSec = 123.4;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Create fragment
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -142,13 +140,13 @@ TEST_F(FunctionalTests, TsbFragmentData_Constructor)
 	// Check fragment data
 	EXPECT_STREQ(fragment->GetUrl().c_str(), url.c_str());
 	EXPECT_EQ(fragment->GetMediaType(), media);
-	EXPECT_DOUBLE_EQ(fragment->GetAbsPosition(), position);
-	EXPECT_DOUBLE_EQ(fragment->GetDuration(), duration);
-	EXPECT_DOUBLE_EQ(fragment->GetPTS(), pts);
+	EXPECT_EQ(fragment->GetAbsolutePosition(), position);
+	EXPECT_EQ(fragment->GetDuration(), duration);
+	EXPECT_EQ(fragment->GetPTS(), pts);
 	EXPECT_EQ(fragment->IsDiscontinuous(), discont);
 	EXPECT_EQ(fragment->GetInitFragData(), initFragment);
 	EXPECT_EQ(fragment->GetTimeScale(), timeScale);
-	EXPECT_DOUBLE_EQ(fragment->GetPTSOffsetSec(), PTSOffsetSec);
+	EXPECT_EQ(fragment->GetPTSOffsetSec(), PTSOffsetSec);
 }
 
 /**
@@ -212,7 +210,7 @@ TEST_F(FunctionalTests, Init_InvalidFirstLastFragment)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Create fragment
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -245,18 +243,18 @@ TEST_F(FunctionalTests, Init_SeekToStart)
 	// Mock valid fragment data
 	std::string url = "http://example.com";
 	AampMediaType media = eMEDIATYPE_VIDEO;
-	double position = 1000.0;
-	double duration = 5.0;
-	double pts = 0.0;
+	AampTime position = 1000.0;
+	AampTime duration = 5.0;
+	AampTime pts = 0.0;
 	bool discont = false;
 	std::string periodId = "testPeriodId";
 	StreamInfo streamInfo;
 	int profileIdx = 0;
 	uint32_t timeScale = 240000;
-	double PTSOffsetSec = 0.0;
+	AampTime PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Create fragment
 	TsbFragmentDataPtr firstFragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -269,10 +267,10 @@ TEST_F(FunctionalTests, Init_SeekToStart)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment())
 		.WillOnce(Return(lastFragment));
 
-	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(firstFragment->GetAbsPosition()))
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(firstFragment->GetAbsolutePosition().inSeconds()))
 		.WillOnce(Return(firstFragment));
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_DOUBLE_EQ(seekPos, firstFragment->GetAbsPosition());
+	EXPECT_DOUBLE_EQ(seekPos, firstFragment->GetAbsolutePosition().inSeconds());
 }
 
 /**
@@ -292,18 +290,18 @@ TEST_F(FunctionalTests, Init_SeekToEnd)
 	// Mock valid fragment data
 	std::string url = "http://example.com";
 	AampMediaType media = eMEDIATYPE_VIDEO;
-	double position = 1000.0;
-	double duration = 5.0;
-	double pts = 0.0;
+	AampTime position = 1000.0;
+	AampTime duration = 5.0;
+	AampTime pts = 0.0;
 	bool discont = false;
 	std::string periodId = "testPeriodId";
 	StreamInfo streamInfo;
 	int profileIdx = 0;
 	uint32_t timeScale = 240000;
-	double PTSOffsetSec = 0.0;
+	AampTime PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Create fragment
 	TsbFragmentDataPtr firstFragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -315,10 +313,10 @@ TEST_F(FunctionalTests, Init_SeekToEnd)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment())
 		.WillOnce(Return(lastFragment));
 
-	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastFragment->GetAbsPosition()))
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastFragment->GetAbsolutePosition().inSeconds()))
 		.WillOnce(Return(lastFragment));
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_DOUBLE_EQ(seekPos, lastFragment->GetAbsPosition());
+	EXPECT_DOUBLE_EQ(seekPos, lastFragment->GetAbsolutePosition().inSeconds());
 }
 
 /**
@@ -338,18 +336,18 @@ TEST_F(FunctionalTests, Init_SeekOutOfRange)
 	// Mock valid fragment data
 	std::string url = "http://example.com";
 	AampMediaType media = eMEDIATYPE_VIDEO;
-	double position = 1000.0;
-	double duration = 5.0;
-	double pts = 0.0;
+	AampTime position = 1000.0;
+	AampTime duration = 5.0;
+	AampTime pts = 0.0;
 	bool discont = false;
 	std::string periodId = "testPeriodId";
 	StreamInfo streamInfo;
 	int profileIdx = 0;
 	uint32_t timeScale = 240000;
-	double PTSOffsetSec = 0.0;
+	AampTime PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Create fragment
 	TsbFragmentDataPtr firstFragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -361,10 +359,10 @@ TEST_F(FunctionalTests, Init_SeekOutOfRange)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment())
 		.WillOnce(Return(lastFragment));
 
-	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastFragment->GetAbsPosition()))
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastFragment->GetAbsolutePosition().inSeconds()))
 		.WillOnce(Return(lastFragment));
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_DOUBLE_EQ(seekPos, lastFragment->GetAbsPosition());
+	EXPECT_DOUBLE_EQ(seekPos, lastFragment->GetAbsolutePosition().inSeconds());
 }
 
 /**
@@ -383,19 +381,19 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrack)
 
 	// Mock valid fragment data
 	std::string url = "http://example.com";
-	double position = 1000.0;
-	double duration = 5.0;
-	double pts = 250.0;
+	AampTime position = 1000.0;
+	AampTime duration = 5.0;
+	AampTime pts = 250.0;
 	bool discont = false;
 	std::string periodId = "testPeriodId";
 	StreamInfo streamInfo;
 	int profileIdx = 0;
 	uint32_t timeScale = 240000;
-	double PTSOffsetSec = 0.0;
+	AampTime PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr videoInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_VIDEO, streamInfo, periodId, profileIdx);
-	TsbInitDataPtr audioInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_AUDIO, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr videoInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_VIDEO, position, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr audioInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_AUDIO, position, streamInfo, periodId, profileIdx);
 
 	// Create video fragments
 	TsbFragmentDataPtr firstVideoFragment = std::make_shared<TsbFragmentData>(url, eMEDIATYPE_VIDEO, position, duration, pts, discont, periodId, videoInitFragment, timeScale, PTSOffsetSec);
@@ -407,10 +405,10 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrack)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment())
 		.WillOnce(Return(lastVideoFragment));
 
-	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastVideoFragment->GetAbsPosition()))
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastVideoFragment->GetAbsolutePosition().inSeconds()))
 		.WillOnce(Return(lastVideoFragment));
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_DOUBLE_EQ(seekPos, lastVideoFragment->GetAbsPosition());
+	EXPECT_DOUBLE_EQ(seekPos, lastVideoFragment->GetAbsolutePosition().inSeconds());
 	EXPECT_EQ(mTestableTsbReader->GetFirstPTS(), lastVideoFragment->GetPTS());
 
 	// Initialize secondary reader
@@ -429,7 +427,7 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrack)
 		.WillOnce(Return(lastAudioFragment));
 	std::shared_ptr<AampTsbReader> primaryReaderPtr(mTestableTsbReader, [](AampTsbReader *) {});
 	EXPECT_EQ(mTestableSecondaryTsbReader->Init(seekPos, rate, tuneType, primaryReaderPtr), eAAMPSTATUS_OK);
-	EXPECT_DOUBLE_EQ(seekPos, lastVideoFragment->GetAbsPosition());
+	EXPECT_DOUBLE_EQ(seekPos, lastVideoFragment->GetAbsolutePosition().inSeconds());
 	EXPECT_EQ(mTestableSecondaryTsbReader->GetFirstPTS(), lastAudioFragment->GetPTS());
 }
 
@@ -449,19 +447,19 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrackDiffInPTS)
 
 	// Mock valid fragment data
 	std::string url = "http://example.com";
-	double position = 1000.0;
-	double duration = 5.0;
-	double pts = 250.0;
+	AampTime position = 1000.0;
+	AampTime duration = 5.0;
+	AampTime pts = 250.0;
 	bool discont = false;
 	std::string periodId = "testPeriodId";
 	StreamInfo streamInfo;
 	int profileIdx = 0;
 	uint32_t timeScale = 240000;
-	double PTSOffsetSec = 0.0;
+	AampTime PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr videoInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_VIDEO, streamInfo, periodId, profileIdx);
-	TsbInitDataPtr audioInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_AUDIO, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr videoInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_VIDEO, position, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr audioInitFragment = std::make_shared<TsbInitData>(url, eMEDIATYPE_AUDIO, position, streamInfo, periodId, profileIdx);
 
 	// Create video fragments
 	TsbFragmentDataPtr firstVideoFragment = std::make_shared<TsbFragmentData>(url, eMEDIATYPE_VIDEO, position, duration, pts, discont, periodId, videoInitFragment, timeScale, PTSOffsetSec);
@@ -473,10 +471,10 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrackDiffInPTS)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment())
 		.WillOnce(Return(lastVideoFragment));
 
-	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastVideoFragment->GetAbsPosition()))
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(lastVideoFragment->GetAbsolutePosition().inSeconds()))
 		.WillOnce(Return(lastVideoFragment));
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(seekPos, lastVideoFragment->GetAbsPosition());
+	EXPECT_EQ(seekPos, lastVideoFragment->GetAbsolutePosition());
 	EXPECT_EQ(mTestableTsbReader->GetFirstPTS(), lastVideoFragment->GetPTS());
 
 	// Initialize secondary reader
@@ -505,27 +503,27 @@ TEST_F(FunctionalTests, Init_SeekWithAudioTrackDiffInPTS)
 }
 
 /**
- * @test FunctionalTests::ReadNext_NotInitialized
- * @brief Tests the ReadNext method when the reader is not initialized.
+ * @test FunctionalTests::FindNext_NotInitialized
+ * @brief Tests the FindNext method when the reader is not initialized.
  *
- * This test case verifies that the ReadNext method of AampTsbReader returns nullptr when the reader is not initialized.
+ * This test case verifies that the FindNext method of AampTsbReader returns nullptr when the reader is not initialized.
  *
- * @expect The ReadNext method should return nullptr.
+ * @expect The FindNext method should return nullptr.
  */
-TEST_F(FunctionalTests, ReadNext_NotInitialized)
+TEST_F(FunctionalTests, FindNext_NotInitialized)
 {
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), nullptr);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), nullptr);
 }
 
 /**
- * @test FunctionalTests::ReadNext_ValidFragment
- * @brief Tests the ReadNext method with a valid fragment.
+ * @test FunctionalTests::FindNext_ValidFragment
+ * @brief Tests the FindNext method with a valid fragment.
  *
- * This test case verifies that the ReadNext method of AampTsbReader returns a valid fragment.
+ * This test case verifies that the FindNext method of AampTsbReader returns a valid fragment.
  *
- * @expect The ReadNext method should return a valid fragment.
+ * @expect The FindNext method should return a valid fragment.
  */
-TEST_F(FunctionalTests, ReadNext_ValidFragment)
+TEST_F(FunctionalTests, FindNext_ValidFragment)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -545,7 +543,7 @@ TEST_F(FunctionalTests, ReadNext_ValidFragment)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Mock data manager
 	TsbFragmentDataPtr firstFragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -558,18 +556,18 @@ TEST_F(FunctionalTests, ReadNext_ValidFragment)
 	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(_, _)).WillOnce(Return(secondFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(seekPos , rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), secondFragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), secondFragment);
 }
 
 /**
- * @test FunctionalTests::ReadNext_NullFragment
- * @brief Tests the ReadNext method with a null fragment.
+ * @test FunctionalTests::FindNext_NullFragment
+ * @brief Tests the FindNext method with a null fragment.
  *
- * This test case verifies that the ReadNext returns nullptr.
+ * This test case verifies that the FindNext returns nullptr.
  *
- * @expect The ReadNext method should return nullptr.
+ * @expect The FindNext method should return nullptr.
  */
-TEST_F(FunctionalTests, ReadNext_NullFragment)
+TEST_F(FunctionalTests, FindNext_NullFragment)
 {
 	double startPos = 0.0;
 	float rate = 1.0f;
@@ -580,18 +578,18 @@ TEST_F(FunctionalTests, ReadNext_NullFragment)
 	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment()).WillOnce(Return(nullptr));
 
 	EXPECT_EQ(mTestableTsbReader->Init(startPos, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), nullptr);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), nullptr);
 }
 
 /**
- * @test FunctionalTests::ReadNext_ForwardRate
- * @brief Tests the ReadNext method with a forward rate.
+ * @test FunctionalTests::FindAndReadNext_ForwardRate
+ * @brief Tests the FindNext/ReadNext methods with a forward rate.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the rate is forward.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the rate is forward.
  *
- * @expect The ReadNext method should return the next fragment.
+ * @expect The FindNext method should return the next fragment.
  */
-TEST_F(FunctionalTests, ReadNext_ForwardRate)
+TEST_F(FunctionalTests, FindAndReadNext_ForwardRate)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -610,7 +608,7 @@ TEST_F(FunctionalTests, ReadNext_ForwardRate)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	TsbFragmentDataPtr nextFragment = std::make_shared<TsbFragmentData>(url, media, position + duration, duration, pts + duration, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	fragment->next = nextFragment;
@@ -623,20 +621,20 @@ TEST_F(FunctionalTests, ReadNext_ForwardRate)
 	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(position + duration, _)).WillOnce(Return(nextFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), nextFragment);
-	EXPECT_FALSE(mTestableTsbReader->IsDiscontinuous());
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), nextFragment);
 }
 
 /**
- * @test FunctionalTests::ReadNext_RewindRate
- * @brief Tests the ReadNext method with a rewind rate.
+ * @test FunctionalTests::FindAndReadNext_RewindRate
+ * @brief Tests the FindNext/ReadNext methods with a rewind rate.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the rate is rewind.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the rate is rewind.
  *
- * @expect The ReadNext method should return the previous fragment.
+ * @expect The FindNext method should return the previous fragment.
  */
-TEST_F(FunctionalTests, ReadNext_RewindRate)
+TEST_F(FunctionalTests, FindAndReadNext_RewindRate)
 {
 	float rate = -1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -655,7 +653,7 @@ TEST_F(FunctionalTests, ReadNext_RewindRate)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	TsbFragmentDataPtr prevFragment = std::make_shared<TsbFragmentData>(url, media, position - duration, duration, pts - duration, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	fragment->prev = prevFragment;
@@ -668,20 +666,20 @@ TEST_F(FunctionalTests, ReadNext_RewindRate)
 	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(position - duration, _)).WillOnce(Return(prevFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), prevFragment);
-	EXPECT_FALSE(mTestableTsbReader->IsDiscontinuous());
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), prevFragment);
 }
 
 /**
- * @test FunctionalTests::ReadNext_Discontinuity
- * @brief Tests the ReadNext method with a discontinuity.
+ * @test FunctionalTests::FindAndReadNext_DiscontinuityForwardRate
+ * @brief Tests the FindNext/ReadNext methods with a discontinuity.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where there is a discontinuity.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where there is a discontinuity.
  *
- * @expect The ReadNext method should return the next fragment and detect discontinuity.
+ * @expect The FindNext/ReadNext methods should return the next fragment and detect discontinuity.
  */
-TEST_F(FunctionalTests, ReadNext_Discontinuity)
+TEST_F(FunctionalTests, FindAndReadNext_DiscontinuityForwardRate)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -700,33 +698,88 @@ TEST_F(FunctionalTests, ReadNext_Discontinuity)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, false, periodId, initFragment, timeScale, PTSOffsetSec);
 	TsbFragmentDataPtr nextFragment = std::make_shared<TsbFragmentData>(url, media, position + duration, duration, pts + duration, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	fragment->next = nextFragment;
 
 	// Mock data manager
 	EXPECT_CALL(*g_mockTSBDataManager, GetFirstFragment()).WillOnce(Return(fragment));
-	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment()).WillOnce(Return(nextFragment));
+	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment()).WillOnce(Return(fragment));
 	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(_)).WillOnce(Return(fragment));
 	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(_, _)).WillOnce(Return(fragment));
 	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(position + duration, _)).WillOnce(Return(nextFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), nextFragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+	EXPECT_FALSE(mTestableTsbReader->IsDiscontinuous());
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), nextFragment);
+	mTestableTsbReader->ReadNext(nextFragment);
 	EXPECT_TRUE(mTestableTsbReader->IsDiscontinuous());
 }
 
 /**
- * @test FunctionalTests::ReadNext_EOSReached
- * @brief Tests the ReadNext method when the end of stream (EOS) is reached.
+ * @test FunctionalTests::FindAndReadNext_DiscontinuityRewindRate
+ * @brief Tests the FindNext/ReadNext methods with a rewind rate.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the end of stream is reached.
+ * This test case verifies that the discontinuous flag gets updated following FindNext and ReadNext of the current fragment.
  *
- * @expect The ReadNext method should return nullptr when EOS is reached.
+ * @expect The IsDiscontinuous method should return true for the discontinuous fragment.
  */
-TEST_F(FunctionalTests, ReadNext_EOSReached)
+TEST_F(FunctionalTests, FindAndReadNext_DiscontinuityRewindRate)
+{
+	bool isDiscontinuous = false;
+	float rate = -1.0f;
+	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
+
+	// Mock valid fragment data
+	std::string url = "http://example.com";
+	AampMediaType media = eMEDIATYPE_VIDEO;
+	double position = 1000.0;
+	double duration = 5.0;
+	double pts = 0.0;
+	bool discont = true;
+	std::string periodId = "testPeriodId";
+	StreamInfo streamInfo;
+	int profileIdx = 0;
+	uint32_t timeScale = 240000;
+	double PTSOffsetSec = 0.0;
+
+	// Create init data and fragments
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
+	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
+	TsbFragmentDataPtr prevFragment = std::make_shared<TsbFragmentData>(url, media, position - duration, duration, pts - duration, false, periodId, initFragment, timeScale, PTSOffsetSec);
+	fragment->prev = prevFragment;
+	prevFragment->next = fragment;
+
+	// Mock data manager
+	EXPECT_CALL(*g_mockTSBDataManager, GetFirstFragment()).WillOnce(Return(fragment));
+	EXPECT_CALL(*g_mockTSBDataManager, GetLastFragment()).WillOnce(Return(fragment));
+	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(_)).WillOnce(Return(fragment));
+	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(_, _)).WillOnce(Return(fragment));
+	EXPECT_CALL(*g_mockTSBDataManager, GetFragment(position - duration, _)).WillOnce(Return(prevFragment));
+
+	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
+	EXPECT_EQ(mTestableTsbReader->FindNext(isDiscontinuous), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+	EXPECT_FALSE(mTestableTsbReader->IsDiscontinuous());
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(isDiscontinuous), prevFragment);
+	mTestableTsbReader->ReadNext(prevFragment);
+	EXPECT_TRUE(mTestableTsbReader->IsDiscontinuous());
+}
+
+/**
+ * @test FunctionalTests::FindAndReadNext_EOSReached
+ * @brief Tests the FindNext/ReadNext methods when the end of stream (EOS) is reached.
+ *
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the end of stream is reached.
+ *
+ * @expect The IsEos method should return true when EOS is reached.
+ */
+TEST_F(FunctionalTests, FindAndReadNext_EOSReached)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -745,7 +798,7 @@ TEST_F(FunctionalTests, ReadNext_EOSReached)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 
 	// Mock data manager
 	TsbFragmentDataPtr firstFragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
@@ -766,21 +819,27 @@ TEST_F(FunctionalTests, ReadNext_EOSReached)
 		.WillOnce(Return(lastFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), firstFragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), secondFragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), lastFragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), firstFragment);
+	mTestableTsbReader->ReadNext(firstFragment);
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), secondFragment);
+	mTestableTsbReader->ReadNext(secondFragment);
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), lastFragment);
+	mTestableTsbReader->ReadNext(lastFragment);
+
 	EXPECT_TRUE(mTestableTsbReader->IsEos());
 }
 
 /**
- * @test FunctionalTests::ReadNext_CorrectedPosition
- * @brief Tests the ReadNext method with a corrected position.
+ * @test FunctionalTests::FindAndReadNext_CorrectedPosition
+ * @brief Tests the FindNext/ReadNext methods with a corrected position.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the position is corrected.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the position is corrected.
  *
- * @expect The ReadNext method should return the corrected fragment.
+ * @expect The FindNext method should return the corrected fragment.
  */
-TEST_F(FunctionalTests, ReadNext_CorrectedPosition)
+TEST_F(FunctionalTests, FindAndReadNext_CorrectedPosition)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -800,7 +859,7 @@ TEST_F(FunctionalTests, ReadNext_CorrectedPosition)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	TsbFragmentDataPtr correctedFragment = std::make_shared<TsbFragmentData>(url, media, correctedPosition, duration, pts + duration, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	fragment->next = correctedFragment;
@@ -814,20 +873,22 @@ TEST_F(FunctionalTests, ReadNext_CorrectedPosition)
 	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(position + duration - FLOATING_POINT_EPSILON)).WillOnce(Return(correctedFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), correctedFragment); // Corrected position
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), correctedFragment); // Corrected position
+	mTestableTsbReader->ReadNext(correctedFragment);
 	EXPECT_TRUE(mTestableTsbReader->IsEos());
 }
 
 /**
- * @test FunctionalTests::ReadNext_CorrectedPositionNegativeRate
- * @brief Tests the ReadNext method with a corrected position and negative rate.
+ * @test FunctionalTests::FindAndReadNext_CorrectedPositionNegativeRate
+ * @brief Tests the FindNext/ReadNext methods with a corrected position and negative rate.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the position is corrected and the rate is negative.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the position is corrected and the rate is negative.
  *
- * @expect The ReadNext method should return the corrected fragment.
+ * @expect The FindNext method should return the corrected fragment.
  */
-TEST_F(FunctionalTests, ReadNext_CorrectedPositionNegativeRate)
+TEST_F(FunctionalTests, FindAndReadNext_CorrectedPositionNegativeRate)
 {
 	float rate = -1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -847,7 +908,7 @@ TEST_F(FunctionalTests, ReadNext_CorrectedPositionNegativeRate)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments
-	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, streamInfo, periodId, profileIdx);
+	TsbInitDataPtr initFragment = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId, profileIdx);
 	TsbFragmentDataPtr fragment = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	TsbFragmentDataPtr correctedFragment = std::make_shared<TsbFragmentData>(url, media, correctedPosition, duration, pts - duration, discont, periodId, initFragment, timeScale, PTSOffsetSec);
 	fragment->prev = correctedFragment;
@@ -861,20 +922,24 @@ TEST_F(FunctionalTests, ReadNext_CorrectedPositionNegativeRate)
 	EXPECT_CALL(*g_mockTSBDataManager, GetNearestFragment(position - duration - FLOATING_POINT_EPSILON)).WillOnce(Return(correctedFragment));
 
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), correctedFragment); // Corrected position
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment);
+	mTestableTsbReader->ReadNext(fragment);
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), correctedFragment); // Corrected position
+	mTestableTsbReader->ReadNext(correctedFragment);
+
 	EXPECT_TRUE(mTestableTsbReader->IsEos());
 }
 
 /**
- * @test FunctionalTests::ReadNext_PeriodBoundary
- * @brief Tests the ReadNext method with a period boundary.
+ * @test FunctionalTests::FindAndReadNext_PeriodBoundary
+ * @brief Tests the FindNext/ReadNext methods method with a period boundary.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the next fragment is from a different period.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the next fragment is from a different period.
  *
- * @expect The ReadNext method should return the next fragment and detect period boundary.
+ * @expect The FindNext/ReadNext methods should return the next fragment and detect period boundary.
  */
-TEST_F(FunctionalTests, ReadNext_PeriodBoundary)
+TEST_F(FunctionalTests, FindAndReadNext_PeriodBoundary)
 {
 	float rate = 1.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -894,11 +959,11 @@ TEST_F(FunctionalTests, ReadNext_PeriodBoundary)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments for period 1
-	TsbInitDataPtr initFragment1 = std::make_shared<TsbInitData>(url, media, streamInfo, periodId1, profileIdx);
+	TsbInitDataPtr initFragment1 = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId1, profileIdx);
 	TsbFragmentDataPtr fragment1 = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId1, initFragment1, timeScale, PTSOffsetSec);
 
 	// Create init data and fragments for period 2
-	TsbInitDataPtr initFragment2 = std::make_shared<TsbInitData>(url, media, streamInfo, periodId2, profileIdx);
+	TsbInitDataPtr initFragment2 = std::make_shared<TsbInitData>(url, media, position + duration, streamInfo, periodId2, profileIdx);
 	TsbFragmentDataPtr fragment2 = std::make_shared<TsbFragmentData>(url, media, position + duration, duration, pts, true, periodId2, initFragment2, timeScale, PTSOffsetSec);
 	fragment1->next = fragment2;
 	fragment2->prev = fragment1;
@@ -912,23 +977,25 @@ TEST_F(FunctionalTests, ReadNext_PeriodBoundary)
 
 	// Initialize reader with fragment1
 	EXPECT_EQ(mTestableTsbReader->Init(position, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment1);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment2);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment1);
+	mTestableTsbReader->ReadNext(fragment1);
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment2);
+	mTestableTsbReader->ReadNext(fragment2);
 
 	// Period boundary and discontinuity detected
 	EXPECT_TRUE(mTestableTsbReader->IsPeriodBoundary());
-	EXPECT_TRUE(mTestableTsbReader->IsDiscontinuous());
 }
 
 /**
- * @test FunctionalTests::ReadNext_PeriodBoundaryNegativeRate
- * @brief Tests the ReadNext method with trickplay rate.
+ * @test FunctionalTests::FindAndReadNext_PeriodBoundaryTrickPlay
+ * @brief Tests the FindNext/ReadNext methods with trickplay rate.
  *
- * This test case verifies that the ReadNext method of AampTsbReader handles the case where the previous fragment is from a different period.
+ * This test case verifies that the FindNext/ReadNext methods of AampTsbReader handles the case where the previous fragment is from a different period.
  *
- * @expect The ReadNext method should return the previous fragment without discontinuity as trickplay in progress.
+ * @expect The FindNext/ReadNext methods should return the previous fragment without discontinuity as trickplay in progress.
  */
-TEST_F(FunctionalTests, ReadNext_PeriodBoundaryTrickPlay)
+TEST_F(FunctionalTests, FindAndReadNext_PeriodBoundaryTrickPlay)
 {
 	float rate = -4.0f;
 	TuneType tuneType = eTUNETYPE_NEW_NORMAL;
@@ -948,11 +1015,11 @@ TEST_F(FunctionalTests, ReadNext_PeriodBoundaryTrickPlay)
 	double PTSOffsetSec = 0.0;
 
 	// Create init data and fragments for period 1
-	TsbInitDataPtr initFragment1 = std::make_shared<TsbInitData>(url, media, streamInfo, periodId1, profileIdx);
+	TsbInitDataPtr initFragment1 = std::make_shared<TsbInitData>(url, media, position, streamInfo, periodId1, profileIdx);
 	TsbFragmentDataPtr fragment1 = std::make_shared<TsbFragmentData>(url, media, position, duration, pts, discont, periodId1, initFragment1, timeScale, PTSOffsetSec);
 
 	// Create init data and fragments for period 2
-	TsbInitDataPtr initFragment2 = std::make_shared<TsbInitData>(url, media, streamInfo, periodId2, profileIdx);
+	TsbInitDataPtr initFragment2 = std::make_shared<TsbInitData>(url, media, position + duration, streamInfo, periodId2, profileIdx);
 	TsbFragmentDataPtr fragment2 = std::make_shared<TsbFragmentData>(url, media, position + duration, duration, pts, true, periodId2, initFragment2, timeScale, PTSOffsetSec);
 	fragment1->next = fragment2;
 	fragment2->prev = fragment1;
@@ -967,12 +1034,14 @@ TEST_F(FunctionalTests, ReadNext_PeriodBoundaryTrickPlay)
 	// Initialize reader with fragment2
 	double initPosition = position + duration;
 	EXPECT_EQ(mTestableTsbReader->Init(initPosition, rate, tuneType, nullptr), eAAMPSTATUS_OK);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment2);
-	EXPECT_EQ(mTestableTsbReader->ReadNext(), fragment1);
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment2);
+	mTestableTsbReader->ReadNext(fragment2);
+
+	EXPECT_EQ(mTestableTsbReader->FindNext(), fragment1);
+	mTestableTsbReader->ReadNext(fragment1);
 
 	// Trickplay in progress, period boundary, discontinuity is detected from data manager
 	EXPECT_TRUE(mTestableTsbReader->IsPeriodBoundary());
-	EXPECT_TRUE(mTestableTsbReader->IsDiscontinuous());
 }
 
 /**

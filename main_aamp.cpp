@@ -27,11 +27,12 @@
 #include "AampConfig.h"
 #include "AampCacheHandler.h"
 #include "AampUtils.h"
-#include "AampCCManager.h"
-#include "helper/AampDrmHelper.h"
+#include "PlayerCCManager.h"
+#include "DrmHelper.h"
 #include "StreamAbstractionAAMP.h"
 #include "AampStreamSinkManager.h"
-#include "playerIarmRfcInterface.h"
+#include "PlayerIarmRfcInterface.h"
+#include "PlayerMetadata.hpp"
 
 #include <dlfcn.h>
 #include <termios.h>
@@ -78,12 +79,8 @@ PlayerInstanceAAMP::PlayerInstanceAAMP(StreamSink* streamSink
 
 		gpGlobalConfig =  new AampConfig();
 		gpGlobalConfig->Initialize();
-		PlatformType platform = gpGlobalConfig->InferPlatformFromDeviceProperties();
-		if( platform == ePLATFORM_DEFAULT )
-		{
-			platform = gpGlobalConfig->InferPlatformFromPluginScan();
-		}
-		gpGlobalConfig->ApplyDeviceCapabilities(platform);
+		gpGlobalConfig->ApplyDeviceCapabilities();
+		SetPlayerName(PLAYER_NAME);
 		
 		AAMPLOG_MIL("[AAMP_JS][%p]Creating GlobalConfig Instance[%p]",this,gpGlobalConfig);
 		if(!gpGlobalConfig->ReadAampCfgTxtFile())
@@ -182,9 +179,8 @@ PlayerInstanceAAMP::~PlayerInstanceAAMP()
 		// Remove all the tasks
 		mScheduler.RemoveAllTasks();
 		if (state != eSTATE_IDLE && state != eSTATE_RELEASED)
-		{
-			//Avoid stop call since already stopped
-			aamp->Stop();
+		{ // release resources if actively streaming
+			aamp->Stop( false );
 		}
 
 		std::lock_guard<std::mutex> lock (mPrvAampMtx);
@@ -199,7 +195,7 @@ PlayerInstanceAAMP::~PlayerInstanceAAMP()
 
 	if (isLastPlayerInstance)
 	{
-		AampCCManager::DestroyInstance();
+		PlayerCCManager::DestroyInstance();
 	}
 #ifdef SUPPORT_JS_EVENTS
 	if (mJSBinding_DL && isLastPlayerInstance)
@@ -239,7 +235,7 @@ void PlayerInstanceAAMP::ResetConfiguration()
 /**
  *  @brief Stop playback and release resources.
  */
-void PlayerInstanceAAMP::Stop(bool sendStateChangeEvent)
+void PlayerInstanceAAMP::Stop(void)
 {
 	if (aamp)
 	{
@@ -255,8 +251,8 @@ void PlayerInstanceAAMP::Stop(bool sendStateChangeEvent)
 
 		//state will be eSTATE_IDLE or eSTATE_RELEASED, right after an init or post-processing of a Stop call
 		if (state != eSTATE_IDLE && state != eSTATE_RELEASED)
-		{
-			StopInternal(sendStateChangeEvent);
+		{ // stop in-progress tune and generate state change events
+			aamp->Stop(true);
 		}
 
 		//Release lock
@@ -288,6 +284,10 @@ void PlayerInstanceAAMP::Tune(const char *mainManifestUrl,
 								const char *manifestData
 								)
 {
+	// If already released instance is reused for New Tune
+	aamp->SetState(eSTATE_IDLE, false);
+	AAMPLOG_DEBUG("New Tune, STATE set to %d", aamp->GetState());
+
 	ManageAsyncTuneConfig(mainManifestUrl);
 	if(mAsyncTuneEnabled)
 	{
@@ -353,7 +353,7 @@ void PlayerInstanceAAMP::TuneInternal(const char *mainManifestUrl,
 		if ((state != eSTATE_IDLE) && (state != eSTATE_RELEASED) && (!IsOTAtoOTA))
 		{
 			//Calling tune without closing previous tune
-			StopInternal(false);
+			aamp->Stop(false);
 		}
 		aamp->getAampCacheHandler()->StartPlaylistCache();
 		aamp->Tune(mainManifestUrl, autoPlay, contentType, bFirstAttempt, bFinalAttempt, traceUUID, audioDecoderStreamSync, refreshManifestUrl, mpdStitchingMode, std::move(sid),manifestData);
@@ -1249,6 +1249,15 @@ void PlayerInstanceAAMP::SeekInternal(double secondsRelativeToTuneTime, bool kee
 				aamp->ResumeDownloads();
 			}
 			
+			// Add additional checks for BG playerInstance
+			// If player is in background and only been in PREPARED state
+			// and a seek is attempted to the same position it started, then ignore the seek
+			if (!aamp->mbPlayEnabled && tuneType == eTUNETYPE_SEEK && state == eSTATE_PREPARED &&
+				(aamp->GetPositionSeconds() == secondsRelativeToTuneTime))
+			{
+				AAMPLOG_WARN("Ignoring seek to same position as start position(%lf) for BG player", aamp->GetPositionSeconds());
+				return;
+			}
 			/*
 			 * PositionMillisecondLock is intended to ensure both state and seek_pos_seconds
 			 * are updated before GetPositionMilliseconds() can be used*/
@@ -1740,7 +1749,7 @@ std::string PlayerInstanceAAMP::GetDRM(void)
 	std::string ret;
 	if(aamp)
 	{
-		std::shared_ptr<AampDrmHelper> helper = aamp->GetCurrentDRM();
+		DrmHelperPtr helper = aamp->GetCurrentDRM();
 		if (helper)
 		{
 			ret = helper->friendlyName();
@@ -3128,37 +3137,6 @@ void PlayerInstanceAAMP::PersistBitRateOverSeek(bool bValue)
 	SETCONFIGVALUE(AAMP_APPLICATION_SETTING,eAAMPConfig_PersistentBitRateOverSeek,bValue);
 }
 
-
-/**
- *  @brief Stop playback and release resources.
- */
-void PlayerInstanceAAMP::StopInternal(bool sendStateChangeEvent)
-{
-	aamp->StopPausePositionMonitoring("Stop() called");
-
-	AAMPPlayerState state = aamp->GetState();
-	if(!aamp->IsTuneCompleted())
-	{
-		aamp->TuneFail(true);
-
-	}
-
-	AAMPLOG_WARN("aamp_stop PlayerState=%d",state);
-
-	if (sendStateChangeEvent)
-	{
-		aamp->SetState(eSTATE_IDLE);
-	}
-
-	AAMPLOG_WARN("%s PLAYER[%d] Stopping Playback at Position %lld", (aamp->mbPlayEnabled?STRFGPLAYER:STRBGPLAYER), aamp->mPlayerId, aamp->GetPositionMilliseconds());
-	aamp->Stop();
-	// Revert all custom specific setting, tune specific setting and stream specific setting , back to App/default setting
-	mConfig.RestoreConfiguration(AAMP_CUSTOM_DEV_CFG_SETTING);
-	mConfig.RestoreConfiguration(AAMP_TUNE_SETTING);
-	mConfig.RestoreConfiguration(AAMP_STREAM_SETTING);
-	aamp->mIsStream4K = false;
-}
-
 /**
  *  @brief To set preferred paused state behavior
  */
@@ -3519,7 +3497,7 @@ void PlayerInstanceAAMP::SetRuntimeDRMConfigSupport(bool DynamicDRMSupported)
  */
 bool PlayerInstanceAAMP::IsOOBCCRenderingSupported()
 {
-	return AampCCManager::GetInstance()->IsOOBCCRenderingSupported();
+	return PlayerCCManager::GetInstance()->IsOOBCCRenderingSupported();
 }
 
 /**

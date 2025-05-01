@@ -288,8 +288,8 @@ class ManifestServerCommon:
             for timestamp, manifest_file in file_timestamps:
                 if manifest_file.endswith(f".{self.serving_manifest_id}"):
                     break
-            self.serving_manifest_id += 1 
-            return manifest_file
+                self.serving_manifest_id += 1 
+            
         if len(file_timestamps) == 0:
             # No manifests - need return 404
             log.info("Not found index %s", path)
@@ -505,10 +505,6 @@ class SegmentList:
         segment_d:        The d value read from the manifest
         segment_filename  Local path to file
         """
-
-        if library.config.harvestSpecificContent["text"]:
-            if (not ("ttml" in segment_filename and segment_filename.endswith("mp4"))) and not segment_filename.endswith("vtt") and not "subtitles" in segment_filename:
-                return
 
         if segment_url in self.segments_already_added:
             log.debug(f"Potential duplicate {segment_duration} {segment_url}")

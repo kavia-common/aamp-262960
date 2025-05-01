@@ -59,15 +59,23 @@ AAMPStatusType AampTsbReader::Init(double &startPosSec, float rate, TuneType tun
 	return eAAMPSTATUS_OK;
 }
 
-std::shared_ptr<TsbFragmentData> AampTsbReader::ReadNext()
+TsbFragmentDataPtr AampTsbReader::FindNext(AampTime offset)
 {
 	if (g_mockTSBReader)
 	{
-		return g_mockTSBReader->ReadNext();
+		return g_mockTSBReader->FindNext(offset);
 	}
 	else
 	{
 		return nullptr;
+	}
+}
+
+void AampTsbReader::ReadNext(TsbFragmentDataPtr nextFragmentData)
+{
+	if (g_mockTSBReader)
+	{
+		g_mockTSBReader->ReadNext(nextFragmentData);
 	}
 }
 

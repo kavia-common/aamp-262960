@@ -25,7 +25,8 @@ class MockTSBReader
 {
 public:
 	MOCK_METHOD(AAMPStatusType, Init, (double, float, TuneType));
-	MOCK_METHOD(TsbFragmentDataPtr, ReadNext, ());
+	MOCK_METHOD(TsbFragmentDataPtr, FindNext, (AampTime));
+	MOCK_METHOD(void, ReadNext, (TsbFragmentDataPtr));
 	MOCK_METHOD(bool, IsFirstDownload, ());
 	MOCK_METHOD(float, GetPlaybackRate, ());
 };

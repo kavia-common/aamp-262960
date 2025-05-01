@@ -119,7 +119,12 @@ void StreamAbstractionAAMP::NotifyPlaybackPaused(bool paused)
 
 bool StreamAbstractionAAMP::IsEOSReached()
 {
-	return false;
+	bool eos = false;
+	if (g_mockStreamAbstractionAAMP != nullptr)
+	{
+		eos = g_mockStreamAbstractionAAMP->IsEOSReached();
+	}
+	return eos;
 }
 
 bool StreamAbstractionAAMP::GetPreferredLiveOffsetFromConfig()
@@ -250,6 +255,10 @@ bool MediaTrack::SignalIfEOSReached()
 	return false;
 }
 
+void MediaTrack::SetLocalTSBInjection(bool value)
+{
+}
+
 bool StreamAbstractionAAMP::CheckForRampDownLimitReached()
 {
 	return true;
@@ -370,6 +379,22 @@ void StreamAbstractionAAMP::InitializeMediaProcessor()
 }
 
 void StreamAbstractionAAMP::UpdateIframeTracks()
+{
+}
+
+void StreamAbstractionAAMP::ResumeTrackDownloadsHandler()
+{
+}
+
+void StreamAbstractionAAMP::StopTrackDownloadsHandler()
+{
+}
+
+void StreamAbstractionAAMP::GetPlayerPositionsHandler(long long& getPositionMS, double& seekPositionSeconds)
+{
+}
+
+void StreamAbstractionAAMP::SendVTTCueDataHandler(VTTCue* cueData)
 {
 }
 

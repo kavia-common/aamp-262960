@@ -256,27 +256,24 @@ protected:
 		{
 			gpGlobalConfig = new AampConfig();
 		}
-		
+
 		mPrivateInstanceAAMP = new PrivateInstanceAAMP(gpGlobalConfig);
 		mPrivateInstanceAAMP->mIsDefaultOffset = true;
-		
-		AampLogManager::setLogLevel(eLOGLEVEL_TRACE);
-		AampLogManager::lockLogLevel(true);
-		
+
 		g_mockAampConfig = new NiceMock<MockAampConfig>();
-		
+
 		g_mockAampGstPlayer = new MockAAMPGstPlayer(mPrivateInstanceAAMP);
-		
+
 		mPrivateInstanceAAMP->mIsDefaultOffset = true;
-		
+
 		g_mockPrivateInstanceAAMP = new StrictMock<MockPrivateInstanceAAMP>();
-		
+
 		g_mockMediaStreamContext = new StrictMock<MockMediaStreamContext>();
-		
+
 		g_mockAampStreamSinkManager = new NiceMock<MockAampStreamSinkManager>();
-		
+
 		g_MockPrivateCDAIObjectMPD = new NiceMock<MockPrivateCDAIObjectMPD>();
-		
+
 		mStreamAbstractionAAMP_MPD = nullptr;
 		mBoolConfigSettings = mDefaultBoolConfigSettings;
 		mIntConfigSettings = mDefaultIntConfigSettings;
@@ -337,8 +334,6 @@ public:
 	 */
 	AAMPStatusType InitializeMPD(TuneType tuneType = TuneType::eTUNETYPE_NEW_NORMAL, double seekPos = 0.0, float rate = AAMP_NORMAL_PLAY_RATE)
 	{
-		AAMPStatusType status;
-
 		/* Setup configuration mock. */
 		for (const auto &b : mBoolConfigSettings)
 		{
@@ -383,7 +378,6 @@ TEST_P(MonitorLatencyTests, LatencyChangeExpectedScenarios)
 	std::string fragmentUrl;
 	AAMPStatusType status;
 	mPrivateInstanceAAMP->rate = 1.0;
-	bool ret = false;
 	status = InitializeMPD();
 	EXPECT_EQ(status, eAAMPSTATUS_OK);
 

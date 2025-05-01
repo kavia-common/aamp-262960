@@ -1,5 +1,10 @@
-// Main test asset URL
+// Main test asset URL (VOD)
 var mainContentUrl = "https://cpetestutility.stb.r53.xcal.tv/VideoTestStream/public/aamptest/streams/generated/main.mpd";
+
+// Main test asset URL (Live)
+var simlinearBaseUrl = "http://<host_ip>:<simlinear_port>"; // Placeholder to be replaced with host device IP
+var simlinearContentUrl = simlinearBaseUrl + "/30003/88889531/hls/master.m3u8"
+
 var adUrl = "https://cpetestutility.stb.r53.xcal.tv/VideoTestStream/public/aamptest/streams/ads/Ad-generated-30s/ad-generated-30s.mpd"
 
 var TST_fail_count = 0;
@@ -560,7 +565,16 @@ class AAMPPlayer {
         {
             var i = 0;
             var current_state = this.player.getCurrentState();
-            var expected_state = aamp_State.eSTATE_IDLE;
+
+            while (current_state != eSTATE_STOPPING)
+            {
+                    var stateChanged = await this.waitForEventWithTimeout(this.player, 'playbackStateChanged', aamp_timeout, (i == 0) ? () => this.player.stop() : null).catch(e => { TST_ASSERT_FAIL_FATAL(e) });
+                    current_state = stateChanged.state;
+                    console.log("aamp_Stop (Current State:" + current_state +")");
+                    i += 1;
+            }
+
+            var expected_state = aamp_State.eSTATE_RELEASED;
             console.log("aamp_Stop START: (Current State:" + current_state + ", Expected State: " + expected_state +")");
 
             while (current_state != expected_state)

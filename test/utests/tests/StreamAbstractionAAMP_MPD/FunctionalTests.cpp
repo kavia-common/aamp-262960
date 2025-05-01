@@ -35,6 +35,7 @@
 #include "MockAampStreamSinkManager.h"
 #include "MockAdManager.h"
 #include "MockIsoBmffProcessor.h"
+#include "MockTSBSessionManager.h"
 
 using ::testing::_;
 using ::testing::An;
@@ -64,7 +65,7 @@ protected:
 	static constexpr const char *TEST_BASE_URL = "http://host/asset/";
 	static constexpr const char *TEST_MANIFEST_URL = "http://host/asset/manifest.mpd";
 	std::string mManifestUrl {TEST_MANIFEST_URL};
-	std::shared_ptr<ManifestDownloadResponse> mResponse =  std::make_shared<ManifestDownloadResponse> ();
+	ManifestDownloadResponsePtr mResponse =  MakeSharedManifestDownloadResponsePtr();
 	using BoolConfigSettings = std::map<AAMPConfigSettingBool, bool>;
 	using IntConfigSettings = std::map<AAMPConfigSettingInt, int>;
 
@@ -86,6 +87,7 @@ protected:
 		{eAAMPConfig_PersistHighNetworkBandwidth, false},
 		{eAAMPConfig_PersistLowNetworkBandwidth, false},
 		{eAAMPConfig_MidFragmentSeek, false},
+		{eAAMPConfig_SetLicenseCaching, false},
 		{eAAMPConfig_PropagateURIParam, true},
 		{eAAMPConfig_DashParallelFragDownload, false},
 		{eAAMPConfig_DisableATMOS, false},
@@ -150,7 +152,7 @@ protected:
 		mResponse = nullptr;
 		mBoolConfigSettings = mDefaultBoolConfigSettings;
 		mIntConfigSettings = mDefaultIntConfigSettings;
-		AampLogManager::setLogLevel(eLOGLEVEL_TRACE);   // Enable all levels of AAMP logging
+		mCdaiObj = nullptr;
 	}
 
 	void TearDown()
@@ -220,7 +222,7 @@ public:
 	}
 
 
-	void GetMPDFromManifest(std::shared_ptr<ManifestDownloadResponse> response)
+	void GetMPDFromManifest(ManifestDownloadResponsePtr response)
 	{
 		dash::mpd::MPD* mpd = nullptr;
 		std::string manifestStr = std::string( response->mMPDDownloadResponse->mDownloadData.begin(), response->mMPDDownloadResponse->mDownloadData.end());
@@ -253,9 +255,9 @@ public:
 	 * @param[out] buffer Buffer containing manifest data
 	 * @retval true on success
 	*/
-	std::shared_ptr<ManifestDownloadResponse> GetManifestForMPDDownloader()
+	ManifestDownloadResponsePtr GetManifestForMPDDownloader()
 	{
-		std::shared_ptr<ManifestDownloadResponse> response = std::make_shared<ManifestDownloadResponse> ();
+		ManifestDownloadResponsePtr response = MakeSharedManifestDownloadResponsePtr();
 		response->mMPDStatus = AAMPStatusType::eAAMPSTATUS_OK;
 		response->mMPDDownloadResponse->iHttpRetValue = 200;
 		response->mMPDDownloadResponse->sEffectiveUrl = mManifestUrl;
@@ -333,19 +335,20 @@ public:
 		EXPECT_NE(track, nullptr);
 
 		MediaStreamContext *pMediaStreamContext = static_cast<MediaStreamContext *>(track);
-		double fragmentDuration = ComputeFragmentDuration(12, 12);
+		double fragmentDuration = ComputeFragmentDuration(12, 12); (void)fragmentDuration;
 		pMediaStreamContext->mediaType = eMEDIATYPE_VIDEO;
 
 		SegmentTemplate *segmentTemplate = new SegmentTemplate();
-		const IFailoverContent *failoverContent = segmentTemplate->GetFailoverContent();
+		const IFailoverContent *failoverContent = segmentTemplate->GetFailoverContent(); (void)failoverContent;
 
 		static std::vector<IFCS *> failovercontents;
 		dash::mpd::IFCS *IFCSobj;
 		failovercontents.push_back(IFCSobj);
 
 		AampMPDParseHelper *mMPDParseHelper = new AampMPDParseHelper();
-		int duration = mMPDParseHelper->GetMediaPresentationDuration();
-		bool mIsLiveStream = mMPDParseHelper->IsLiveManifest();
+		auto duration = mMPDParseHelper->GetMediaPresentationDuration(); (void)duration;
+		bool mIsLiveStream = mMPDParseHelper->IsLiveManifest(); (void)mIsLiveStream;
+		delete mMPDParseHelper;
 
 		mStreamAbstractionAAMP_MPD->PushNextFragment(pMediaStreamContext, 0);
 	}
@@ -600,6 +603,18 @@ protected:
 			CheckAdResolvedStatus(ads, adIdx, periodId);
 		}
 
+		void CallSendAdPlacementEvent(AAMPEventType type, const std::string& adId,
+			uint32_t relativePosition, uint64_t absPosition, uint32_t offset,
+			uint32_t duration, bool immediate)
+		{
+			SendAdPlacementEvent(type, adId, relativePosition, absPosition, offset, duration, immediate);
+		}
+
+		void CallSendAdReservationEvent(AAMPEventType type, const std::string& adBreakId,
+			  uint64_t periodPosition, uint64_t absPosition, bool immediate)
+		{
+			SendAdReservationEvent(type, adBreakId, periodPosition, absPosition, immediate);
+		}
 	};
 
 	PrivateInstanceAAMP *mPrivateInstanceAAMP;
@@ -608,19 +623,25 @@ protected:
 	void SetUp() override
 	{
 		// Set up your objects before each test case
-
 		mPrivateInstanceAAMP = new PrivateInstanceAAMP();
+		g_mockPrivateInstanceAAMP = new NiceMock<MockPrivateInstanceAAMP>();
 		mStreamAbstractionAAMP_MPD = new TestableStreamAbstractionAAMP_MPD(mPrivateInstanceAAMP, 0.0, 1.0);
 
 		g_MockPrivateCDAIObjectMPD = new NiceMock<MockPrivateCDAIObjectMPD>();
-		//EXPECT_CALL(*g_mockAampConfig, IsConfigSet(eAAMPConfig_EnableLowLatencyDash)).WillRepeatedly(Return(false));
+		g_mockTSBSessionManager = new NiceMock<MockTSBSessionManager>(mPrivateInstanceAAMP);
 	}
 
 	void TearDown() override
 	{
-		// Clean up your objects after each test case
+		// Clean up your objects after each test
+		delete g_mockTSBSessionManager;
+		g_mockTSBSessionManager = nullptr;
+
 		delete mStreamAbstractionAAMP_MPD;
 		mStreamAbstractionAAMP_MPD = nullptr;
+
+		delete g_mockPrivateInstanceAAMP;
+		g_mockPrivateInstanceAAMP = nullptr;
 
 		delete mPrivateInstanceAAMP;
 		mPrivateInstanceAAMP = nullptr;
@@ -856,7 +877,7 @@ R"(<?xml version="1.0" encoding="utf-8"?>
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(fragmentUrl, _, _, _, _, true, _, _, _, _, _))
 		.WillOnce(Return(true));
 
-	status = InitializeMPD(manifest);
+	status = InitializeMPD(manifest); (void)status;
 
 	/* The seek position will be at the beginning of the fragment containing the
 	 * live point measured from the beginning of the available content in the
@@ -966,7 +987,8 @@ R"(<?xml version="1.0" encoding="utf-8"?>
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(fragmentUrl, _, _, _, _, true, _, _, _, _, _))
 		.WillOnce(Return(true));
 
-	status = InitializeMPD(manifest, eTUNETYPE_SEEKTOLIVE, initialSeekPosition);
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, NotifyOnEnteringLive()).Times(1);
+	status = InitializeMPD(manifest, eTUNETYPE_SEEKTOLIVE, initialSeekPosition); (void)status;
 
 	/* The seek position will be at the live point measured from the start of
 	 * the available content. This may be in the middle of a fragment.
@@ -1003,6 +1025,7 @@ R"(<?xml version="1.0" encoding="utf-8"?>
 	/**
 	* PTS of first sample
 	*/
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetTSBSessionManager()).WillRepeatedly(Return(nullptr));
 	double mFirstPTS = mStreamAbstractionAAMP_MPD->GetFirstPTS();
 	EXPECT_EQ(mFirstPTS,15);
 	/**
@@ -1036,9 +1059,9 @@ R"(<?xml version="1.0" encoding="utf-8"?>
 	* Gets Max Bitrate available for current playback.
 	* long MAX video bitrates
 	*/
-	BitsPerSecond maxBitrate  = mStreamAbstractionAAMP_MPD->GetMaxBitrate();
+	BitsPerSecond maxBitrate  = mStreamAbstractionAAMP_MPD->GetMaxBitrate(); (void)maxBitrate;
 	int thumbnailIndex = 3;
-	bool retthumbnailIndex = mStreamAbstractionAAMP_MPD->SetThumbnailTrack(thumbnailIndex);
+	bool retThumbnailIndex = mStreamAbstractionAAMP_MPD->SetThumbnailTrack(thumbnailIndex); (void)retThumbnailIndex;
 	mStreamAbstractionAAMP_MPD->StopInjection();
 
 	/* The first segment downloaded will be at the live point. */
@@ -1093,6 +1116,7 @@ R"(<?xml version="1.0" encoding="utf-8"?>
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(fragmentUrl, _, _, _, _, true, _, _, _, _, _))
 		.WillOnce(Return(true));
 
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, NotifyOnEnteringLive()).Times(1);
 	status = InitializeMPD(manifest, eTUNETYPE_SEEKTOLIVE, initialSeekPosition);
 	EXPECT_EQ(status, eAAMPSTATUS_OK);
 
@@ -1120,7 +1144,6 @@ TEST_F(FunctionalTests, VP8AndVorbisInMP4)
 {
 	std::string fragmentUrl;
 	AAMPStatusType status;
-	dash::mpd::IMPD *mpd;
 	static const char *manifest =
 R"(<?xml version="1.0" encoding="utf-8"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-live:2011" type="static" mediaPresentationDuration="PT2M0.0S" minBufferTime="PT4.0S">
@@ -1183,7 +1206,6 @@ TEST_F(FunctionalTests, VP9AndOpusInMP4)
 {
 	std::string fragmentUrl;
 	AAMPStatusType status;
-	dash::mpd::IMPD *mpd;
 	static const char *manifest =
 R"(<?xml version="1.0" encoding="utf-8"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-live:2011" type="static" mediaPresentationDuration="PT2M0.0S" minBufferTime="PT4.0S">
@@ -1247,7 +1269,6 @@ TEST_F(FunctionalTests, MultiCodecMP4)
 {
 	std::string fragmentUrl;
 	AAMPStatusType status;
-	dash::mpd::IMPD *mpd;
 	static const char *manifest =
 R"(<?xml version="1.0" encoding="utf-8"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-live:2011" type="static" mediaPresentationDuration="PT2M0.0S" minBufferTime="PT4.0S">
@@ -1480,7 +1501,6 @@ TEST_F(FunctionalTests, SeekPosUpdateTest)
 {
 	std::string fragmentUrl;
 	AAMPStatusType status;
-	dash::mpd::IMPD *mpd;
 	static const char *manifest =
 R"(<?xml version="1.0"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" minBufferTime="PT2S" type="static" mediaPresentationDuration="PT0H0M6.000S" maxSegmentDuration="PT0H0M2.000S" profiles="urn:mpeg:dash:profile:full:2011,urn:mpeg:dash:profile:cmaf:2019">
@@ -2097,13 +2117,14 @@ TEST_F(StreamAbstractionAAMP_MPDTest, GetStreamInfoTest) {
 	// Assuming some index for testing
 	int idx=-1;
 	StreamInfo* streamInfo = mStreamAbstractionAAMP_MPD->CallGetStreamInfo(idx);
+	(void)streamInfo;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, EnableAndSetLiveOffsetForLLDashPlaybackTest)
 {
-	const MPD *mpd;
+	const MPD *mpd = NULL;
 	AAMPStatusType result = mStreamAbstractionAAMP_MPD->CallEnableAndSetLiveOffsetForLLDashPlayback(mpd);
-
+	(void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, FetchAndInjectInitFragmentsTest)
@@ -2142,7 +2163,7 @@ TEST_F(StreamAbstractionAAMP_MPDTest, StreamSelectionTest_3)
 
 TEST_F(StreamAbstractionAAMP_MPDTest, CheckForInitalClearPeriodTest)
 {
-	bool result = mStreamAbstractionAAMP_MPD->CallCheckForInitalClearPeriod();
+	bool result = mStreamAbstractionAAMP_MPD->CallCheckForInitalClearPeriod(); (void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, PushEncryptedHeadersTest)
@@ -2154,7 +2175,7 @@ TEST_F(StreamAbstractionAAMP_MPDTest, PushEncryptedHeadersTest)
 TEST_F(StreamAbstractionAAMP_MPDTest, GetProfileIdxForBandwidthNotificationTest)
 {
 	uint32_t bandwidth = 22;
-	int result = mStreamAbstractionAAMP_MPD->CallGetProfileIdxForBandwidthNotification(bandwidth);
+	int result = mStreamAbstractionAAMP_MPD->CallGetProfileIdxForBandwidthNotification(bandwidth); (void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, GetCurrentMimeTypeTest)
@@ -2167,28 +2188,28 @@ TEST_F(StreamAbstractionAAMP_MPDTest, UpdateTrackInfoTest)
 {
 	bool modifyDefaultBW = true;
 	bool resetTimeLineIndex = true;
-	AAMPStatusType result = mStreamAbstractionAAMP_MPD->CallUpdateTrackInfo(modifyDefaultBW, resetTimeLineIndex);
+	AAMPStatusType result = mStreamAbstractionAAMP_MPD->CallUpdateTrackInfo(modifyDefaultBW, resetTimeLineIndex); (void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, UpdateTrackInfoTest_1)
 {
 	bool modifyDefaultBW = false;
 	bool resetTimeLineIndex = false;
-	AAMPStatusType result = mStreamAbstractionAAMP_MPD->CallUpdateTrackInfo(modifyDefaultBW, resetTimeLineIndex);
+	AAMPStatusType result = mStreamAbstractionAAMP_MPD->CallUpdateTrackInfo(modifyDefaultBW, resetTimeLineIndex); (void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, UpdateTrackInfoTest_2)
 {
 	bool modifyDefaultBW = true;
 	bool resetTimeLineIndex = false;
-	AAMPStatusType result = mStreamAbstractionAAMP_MPD->CallUpdateTrackInfo(modifyDefaultBW, resetTimeLineIndex);
+	AAMPStatusType result = mStreamAbstractionAAMP_MPD->CallUpdateTrackInfo(modifyDefaultBW, resetTimeLineIndex); (void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, UpdateTrackInfoTest_3)
 {
 	bool modifyDefaultBW = false;
 	bool resetTimeLineIndex = true;
-	AAMPStatusType result = mStreamAbstractionAAMP_MPD->CallUpdateTrackInfo(modifyDefaultBW, resetTimeLineIndex);
+	AAMPStatusType result = mStreamAbstractionAAMP_MPD->CallUpdateTrackInfo(modifyDefaultBW, resetTimeLineIndex); (void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, SeekInPeriodTest)
@@ -2201,17 +2222,17 @@ TEST_F(StreamAbstractionAAMP_MPDTest, SeekInPeriodTest)
 TEST_F(StreamAbstractionAAMP_MPDTest, GetFirstValidCurrMPDPeriodTest)
 {
 	std::vector<PeriodInfo> currMPDPeriodDetails;
-	PeriodInfo result = mStreamAbstractionAAMP_MPD->CallGetFirstValidCurrMPDPeriod(currMPDPeriodDetails);
+	PeriodInfo result = mStreamAbstractionAAMP_MPD->CallGetFirstValidCurrMPDPeriod(currMPDPeriodDetails); (void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, GetLatencyStatusTest)
 {
-	LatencyStatus result = mStreamAbstractionAAMP_MPD->CallGetLatencyStatus();
+	LatencyStatus result = mStreamAbstractionAAMP_MPD->CallGetLatencyStatus(); (void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, QueueContentProtectionTest)
 {
-	IPeriod *period;
+	IPeriod *period = NULL;
 	uint32_t adaptationSetIdx = 1;
 	AampMediaType mediaType = eMEDIATYPE_DEFAULT;
 	bool qGstProtectEvent = true;
@@ -2229,15 +2250,15 @@ TEST_F(StreamAbstractionAAMP_MPDTest, ProcessAllContentProtectionForMediaTypeTes
 
 TEST_F(StreamAbstractionAAMP_MPDTest, OnAdEventTest)
 {
-	AdEvent evt;
-	bool result = mStreamAbstractionAAMP_MPD->CallOnAdEvent(evt);
+	AdEvent evt = AdEvent::INIT;
+	bool result = mStreamAbstractionAAMP_MPD->CallOnAdEvent(evt); (void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, OnAdEventWithOffsetTest)
 {
-	AdEvent evt;
+	AdEvent evt = AdEvent::INIT;
 	double adOffset = 1.0;
-	bool result = mStreamAbstractionAAMP_MPD->CallOnAdEvent(evt, adOffset);
+	bool result = mStreamAbstractionAAMP_MPD->CallOnAdEvent(evt, adOffset); (void)result;
 }
 
 TEST_F(StreamAbstractionAAMP_MPDTest, SetAudioTrackInfoTest)
@@ -2257,7 +2278,7 @@ TEST_F(StreamAbstractionAAMP_MPDTest, SetTextTrackInfoTest)
 
 TEST_F(StreamAbstractionAAMP_MPDTest, CheckForVssTagsTest)
 {
-	bool result = mStreamAbstractionAAMP_MPD->CallCheckForVssTags();
+	bool result = mStreamAbstractionAAMP_MPD->CallCheckForVssTags(); (void)result;
 	// Add assertions based on the expected behavior or state changes
 	// ASSERT_TRUE(result);
 }
@@ -2332,7 +2353,6 @@ TEST_F(FunctionalTests, Accessibility_Test1)
 {
 	std::string fragmentUrl;
 	AAMPStatusType status;
-	dash::mpd::IMPD *mpd;
 	static const char *manifest =
 R"(<?xml version="1.0" encoding="utf-8"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" availabilityStartTime="1970-01-01T00:00:00Z" maxSegmentDuration="PT2S" minBufferTime="PT4.000S" minimumUpdatePeriod="P100Y" profiles="urn:dvb:dash:profile:dvb-dash:2014,urn:dvb:dash:profile:dvb-dash:isoff-ext-live:2014" publishTime="2023-01-01T00:00:00Z" timeShiftBufferDepth="PT5M" type="dynamic">
@@ -2371,7 +2391,6 @@ TEST_F(FunctionalTests, Accessibility_Test2)
 {
 	std::string fragmentUrl;
 	AAMPStatusType status;
-	dash::mpd::IMPD *mpd;
 	static const char *manifest =
 R"(<?xml version="1.0" encoding="utf-8"?>
 <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" availabilityStartTime="1970-01-01T00:00:00Z" maxSegmentDuration="PT2S" minBufferTime="PT4.000S" minimumUpdatePeriod="P100Y" profiles="urn:dvb:dash:profile:dvb-dash:2014,urn:dvb:dash:profile:dvb-dash:isoff-ext-live:2014" publishTime="2023-01-01T00:00:00Z" timeShiftBufferDepth="PT5M" type="dynamic">
@@ -2429,6 +2448,7 @@ TEST_F(FunctionalTests, ChunkMode_NonLLD)
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(_, _, _, _, _, _, _, _, _, _, _))
 		.WillRepeatedly(Return(true));
 
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, NotifyOnEnteringLive()).Times(1);
 	status = InitializeMPD(manifest,TuneType::eTUNETYPE_NEW_NORMAL, seekPosition, rate);
 	EXPECT_EQ(status, eAAMPSTATUS_OK);
 	EXPECT_EQ(mPrivateInstanceAAMP->GetLLDashChunkMode(), false);
@@ -2494,6 +2514,7 @@ TEST_F(FunctionalTests, ChunkMode_LLD)
 	EXPECT_CALL(*g_mockAampMPDDownloader, IsMPDLowLatency (_))
 		.WillRepeatedly(Return(true));
 
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, NotifyOnEnteringLive()).Times(1);
 	status = InitializeMPD(manifest,TuneType::eTUNETYPE_NEW_NORMAL, seekPosition, rate,false);
 	EXPECT_EQ(status, eAAMPSTATUS_OK);
 	EXPECT_EQ(mPrivateInstanceAAMP->GetLLDashChunkMode(), true);
@@ -2611,7 +2632,7 @@ R"(<?xml version="1.0" encoding="utf-8"?>
 	fragmentUrl = std::string(TEST_BASE_URL) + std::string("video_init.mp4");
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(fragmentUrl, _, _, _, _, true, _, _, _, _, _))
 	.WillOnce(Return(true));
-	status = InitializeMPD(manifest);
+	status = InitializeMPD(manifest); (void)status;
 
 	std::vector<StreamInfo *> thumbnailtracks = mStreamAbstractionAAMP_MPD->GetAvailableThumbnailTracks();
 
@@ -2649,7 +2670,7 @@ TEST_F(FunctionalTests, SetThumbnailTrack)
 	fragmentUrl = std::string(TEST_BASE_URL) + std::string("video_init.mp4");
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(fragmentUrl, _, _, _, _, true, _, _, _, _, _))
 	.WillOnce(Return(true));
-	status = InitializeMPD(manifest);
+	status = InitializeMPD(manifest); (void)status;
 	rc = mStreamAbstractionAAMP_MPD->SetThumbnailTrack(0);
 	EXPECT_EQ(rc, 1);
 	rc = mStreamAbstractionAAMP_MPD->SetThumbnailTrack(1);
@@ -2685,7 +2706,7 @@ TEST_F(FunctionalTests, GetThumbnailRangeDataTest1)
 	fragmentUrl = std::string(TEST_BASE_URL) + std::string("video_init.mp4");
 	EXPECT_CALL(*g_mockMediaStreamContext, CacheFragment(fragmentUrl, _, _, _, _, true, _, _, _, _, _))
 	.WillOnce(Return(true));
-	status = InitializeMPD(manifest);
+	status = InitializeMPD(manifest); (void)status;
 	int raw_w = 0, raw_h = 0, width = 0, height = 0;
 	std::string baseUrl = "http://example.com/thumbnails/";
 
@@ -2805,3 +2826,394 @@ TEST_F(StreamAbstractionAAMP_MPDTest, CheckAdResolvedStatus_AdResolved)
 
 	EXPECT_FALSE(ads->at(adIdx).invalid);
 }
+
+TEST_F(StreamAbstractionAAMP_MPDTest, InitTsbReaderTest)
+{
+	AampTSBSessionManager *tsbSessionManager = new AampTSBSessionManager(mPrivateInstanceAAMP);
+	std::shared_ptr<AampTsbDataManager> dataMgr;
+	std::shared_ptr<AampTsbReader> tsbReader = std::make_shared<AampTsbReader>(mPrivateInstanceAAMP, dataMgr, eMEDIATYPE_VIDEO, "sessionId");
+	mPrivateInstanceAAMP->rate = AAMP_NORMAL_PLAY_RATE;
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetTSBSessionManager()).WillOnce(Return(tsbSessionManager));
+	EXPECT_CALL(*g_mockTSBSessionManager, GetTsbReader(eMEDIATYPE_VIDEO)).WillOnce(Return(tsbReader));
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, NotifyOnEnteringLive()).Times(1);
+	mStreamAbstractionAAMP_MPD->InitTsbReader(eTUNETYPE_SEEKTOLIVE);
+}
+
+TEST_F(StreamAbstractionAAMP_MPDTest, SendAdReservationEvent_NoTSB)
+{
+	// Set up test parameters for start event
+	std::string startAdBreakId = "adBreak1";
+	uint32_t startPeriodPosition = 1000;
+	uint64_t startAbsPosition = 2000000;
+	bool startImmediate = true;
+
+	// Set up test parameters for end event
+	std::string endAdBreakId = "adBreak1";
+	uint32_t endPeriodPosition = 2000;
+	uint64_t endAbsPosition = 2000000;
+	bool endImmediate = false;
+
+	// Set up expectations for no TSB manager
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetTSBSessionManager())
+		.WillRepeatedly(Return(nullptr));
+
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, IsLocalAAMPTsbInjection())
+		.Times(0);
+
+	// Test START event
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdReservationEvent(
+		AAMP_EVENT_AD_RESERVATION_START, startAdBreakId, startPeriodPosition, startAbsPosition, startImmediate))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdReservationEvent(
+		AAMP_EVENT_AD_RESERVATION_START, startAdBreakId, startPeriodPosition, startAbsPosition, startImmediate);
+
+	// Test END event
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdReservationEvent(
+		AAMP_EVENT_AD_RESERVATION_END, endAdBreakId, endPeriodPosition, endAbsPosition, endImmediate))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdReservationEvent(
+		AAMP_EVENT_AD_RESERVATION_END, endAdBreakId, endPeriodPosition, endAbsPosition, endImmediate);
+}
+
+TEST_F(StreamAbstractionAAMP_MPDTest, SendAdReservationEvent_WithTSBNoLocalInjection)
+{
+	// Set up test parameters for both events
+	std::string startAdBreakId = "adBreak1";
+	std::string endAdBreakId = "adBreak2";
+	uint32_t startPeriodPosition = 1000;
+	uint32_t endPeriodPosition = 2000;
+	uint64_t startAbsPosition = 3000000;
+	uint64_t endAbsPosition = 4000000;
+	bool startImmediate = true;
+	bool endImmediate = false;
+
+	// Set up expectations for TSB manager without local injection
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetTSBSessionManager())
+		.WillRepeatedly(Return(g_mockTSBSessionManager));
+
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, IsLocalAAMPTsbInjection())
+		.WillRepeatedly(Return(false));
+
+	// Test START event
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, StartAdReservation(
+			startAdBreakId, startPeriodPosition, testing::Eq(AampTime(startAbsPosition / 1000.0))))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(1);
+	}
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdReservationEvent(
+		AAMP_EVENT_AD_RESERVATION_START, startAdBreakId, startPeriodPosition, startAbsPosition, startImmediate))
+		.Times(1);
+
+	mStreamAbstractionAAMP_MPD->CallSendAdReservationEvent(
+		AAMP_EVENT_AD_RESERVATION_START, startAdBreakId, startPeriodPosition, startAbsPosition, startImmediate);
+
+	// Test END event
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, EndAdReservation(
+			endAdBreakId, endPeriodPosition, testing::Eq(AampTime(endAbsPosition / 1000.0))))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(0);
+	}
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdReservationEvent(
+		AAMP_EVENT_AD_RESERVATION_END, endAdBreakId, endPeriodPosition, endAbsPosition, endImmediate))
+		.Times(1);
+
+	mStreamAbstractionAAMP_MPD->CallSendAdReservationEvent(
+		AAMP_EVENT_AD_RESERVATION_END, endAdBreakId, endPeriodPosition, endAbsPosition, endImmediate);
+}
+
+TEST_F(StreamAbstractionAAMP_MPDTest, SendAdReservationEvent_WithTSBAndLocalInjection)
+{
+	// Set up test parameters for both events
+	std::string startAdBreakId = "adBreak1";
+	std::string endAdBreakId = "adBreak2";
+	uint32_t startPeriodPosition = 1000;
+	uint32_t endPeriodPosition = 2000;
+	uint64_t startAbsPosition = 3000000;
+	uint64_t endAbsPosition = 4000000;
+	bool startImmediate = true;
+	bool endImmediate = false;
+
+	// Set up expectations for TSB manager with local injection
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetTSBSessionManager())
+		.WillRepeatedly(Return(g_mockTSBSessionManager));
+
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, IsLocalAAMPTsbInjection())
+		.WillRepeatedly(Return(true));
+
+	// No SendAdReservationEvent calls expected due to local injection
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdReservationEvent(_,_,_,_,_))
+		.Times(0);
+
+	// Test START event
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, StartAdReservation(
+			startAdBreakId, startPeriodPosition, testing::Eq(AampTime(startAbsPosition / 1000.0))))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(1);
+	}
+	mStreamAbstractionAAMP_MPD->CallSendAdReservationEvent(
+		AAMP_EVENT_AD_RESERVATION_START, startAdBreakId, startPeriodPosition, startAbsPosition, startImmediate);
+
+	// Test END event
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, EndAdReservation(
+			endAdBreakId, endPeriodPosition, testing::Eq(AampTime(endAbsPosition / 1000.0))))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(0);
+	}
+	mStreamAbstractionAAMP_MPD->CallSendAdReservationEvent(
+		AAMP_EVENT_AD_RESERVATION_END, endAdBreakId, endPeriodPosition, endAbsPosition, endImmediate);
+}
+
+TEST_F(StreamAbstractionAAMP_MPDTest, SendAdPlacementEvent_NoTSB)
+{
+	// Set up test parameters for both non-immediate and immediate events
+	std::string adId = "testAd1";
+	uint32_t relativePosition = 1000;
+	uint64_t absPosition = 2000000;
+	uint32_t offset = 500;
+	uint32_t duration = 30000;
+	bool immediate = false;
+
+	// Set up expectations for no TSB manager
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetTSBSessionManager())
+		.WillRepeatedly(Return(nullptr));
+
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, IsLocalAAMPTsbInjection())
+		.Times(0);
+
+	// Test non-immediate events for each type
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_START, adId, relativePosition, absPosition, offset, duration, false, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_START, adId, relativePosition, absPosition, offset, duration, false);
+
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_ERROR, adId, relativePosition, absPosition, offset, duration, false, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_ERROR, adId, relativePosition, absPosition, offset, duration, false);
+
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_END, adId, relativePosition, absPosition, offset, duration, false, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_END, adId, relativePosition, absPosition, offset, duration, false);
+
+	// Test immediate events for each type
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_START, adId, relativePosition, absPosition, offset, duration, true, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_START, adId, relativePosition, absPosition, offset, duration, true);
+
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_ERROR, adId, relativePosition, absPosition, offset, duration, true, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_ERROR, adId, relativePosition, absPosition, offset, duration, true);
+
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_END, adId, relativePosition, absPosition, offset, duration, true, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_END, adId, relativePosition, absPosition, offset, duration, true);
+}
+
+TEST_F(StreamAbstractionAAMP_MPDTest, SendAdPlacementEvent_WithTSBNoLocalInjection)
+{
+	// Set up test parameters for both non-immediate and immediate events
+	std::string adId = "testAd1";
+	uint32_t relativePosition = 1000;
+	uint64_t absPosition = 2000000;
+	uint32_t offset = 500;
+	uint32_t duration = 30000;
+
+	// Set up expectations for TSB manager without local injection
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetTSBSessionManager())
+		.WillRepeatedly(Return(g_mockTSBSessionManager));
+
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, IsLocalAAMPTsbInjection())
+		.WillRepeatedly(Return(false));
+
+	// Test non-immediate events for each type
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, StartAdPlacement(
+			adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(0);
+	}
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_START, adId, relativePosition, absPosition, offset, duration, false, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_START, adId, relativePosition, absPosition, offset, duration, false);
+
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, EndAdPlacementWithError(
+			adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(0);
+	}
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_ERROR, adId, relativePosition, absPosition, offset, duration, false, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_ERROR, adId, relativePosition, absPosition, offset, duration, false);
+
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, EndAdPlacement(
+			adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(0);
+	}
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_END, adId, relativePosition, absPosition, offset, duration, false, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_END, adId, relativePosition, absPosition, offset, duration, false);
+
+	// Test immediate events for each type
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, StartAdPlacement(
+			adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(1);
+	}
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_START, adId, relativePosition, absPosition, offset, duration, true, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_START, adId, relativePosition, absPosition, offset, duration, true);
+
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, EndAdPlacementWithError(
+			adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(1);
+	}
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_ERROR, adId, relativePosition, absPosition, offset, duration, true, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_ERROR, adId, relativePosition, absPosition, offset, duration, true);
+
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, EndAdPlacement(
+			adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(1);
+	}
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_END, adId, relativePosition, absPosition, offset, duration, true, 0))
+		.Times(1);
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_END, adId, relativePosition, absPosition, offset, duration, true);
+}
+
+TEST_F(StreamAbstractionAAMP_MPDTest, SendAdPlacementEvent_WithTSBAndLocalInjection)
+{
+	// Set up test parameters for both non-immediate and immediate events
+	std::string adId = "testAd1";
+	uint32_t relativePosition = 1000;
+	uint64_t absPosition = 2000000;
+	uint32_t offset = 500;
+	uint32_t duration = 30000;
+
+	// Set up expectations for TSB manager with local injection
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, GetTSBSessionManager())
+		.WillRepeatedly(Return(g_mockTSBSessionManager));
+
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, IsLocalAAMPTsbInjection())
+		.WillRepeatedly(Return(true));
+
+	// No SendAdPlacementEvent calls expected due to local injection
+	EXPECT_CALL(*g_mockPrivateInstanceAAMP, SendAdPlacementEvent(_,_,_,_,_,_,_,_))
+		.Times(0);
+
+	// Test non-immediate events for each type
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, StartAdPlacement(adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(0);
+	}
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_START, adId, relativePosition, absPosition, offset, duration, false);
+
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, EndAdPlacementWithError(adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(0);
+	}
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_ERROR, adId, relativePosition, absPosition, offset, duration, false);
+
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, EndAdPlacement(adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(0);
+	}
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_END, adId, relativePosition, absPosition, offset, duration, false);
+
+	// Test immediate events for each type
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, StartAdPlacement(adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(1);
+	}
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_START, adId, relativePosition, absPosition, offset, duration, true);
+
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, EndAdPlacementWithError(adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(1);
+	}
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_ERROR, adId, relativePosition, absPosition, offset, duration, true);
+
+	{
+		testing::InSequence seq;
+		EXPECT_CALL(*g_mockTSBSessionManager, EndAdPlacement(adId, relativePosition, testing::Eq(AampTime(absPosition / 1000.0)), duration, offset))
+			.WillOnce(Return(true));
+		EXPECT_CALL(*g_mockTSBSessionManager, ShiftFutureAdEvents())
+			.Times(1);
+	}
+	mStreamAbstractionAAMP_MPD->CallSendAdPlacementEvent(
+		AAMP_EVENT_AD_PLACEMENT_END, adId, relativePosition, absPosition, offset, duration, true);
+}
+
